@@ -90,7 +90,21 @@
       if (!['vacio', 'fresco', 'mustio', 'seco'].includes(s.patio.ramo)) anotarFalla('florero en un estado raro (' + s.patio.ramo + ')');
       if (s.patio.secas && s.patio.regadoHoy) anotarFalla('flores secas aunque se regaron hoy');
       const paginaRefri = N.cocina.pagina();
-      if (!(paginaRefri === 0 || paginaRefri === 1)) anotarFalla('página del refri inválida (' + paginaRefri + ')');
+      if (!(paginaRefri === 0 || paginaRefri === 1 || paginaRefri === 2)) anotarFalla('página del refri inválida (' + paginaRefri + ')');
+      /* Versión 1.1: cama, trotadora, playa y gimnasio. */
+      if (!s.muebleOk) anotarFalla('en la cama o en la trotadora pero fuera de su lugar');
+      if (s.estado === 'cama' && s.cuarto !== 4) anotarFalla('en la cama fuera de su cuarto');
+      if (s.estado === 'trotadora' && s.cuarto !== 5) anotarFalla('en la trotadora fuera del gimnasio');
+      if (s.telon && s.estado !== 'transicion') anotarFalla('el telón quedó cerrado en "' + s.estado + '"');
+      if (marco.classList.contains('afuera') !== (s.lugar !== 'casa')) anotarFalla('la barra de abajo no coincide con el lugar (' + s.lugar + ')');
+      if (marco.classList.contains('durmiendo') && !(s.estado === 'cama' && s.dormida)) anotarFalla('el cuarto quedó a oscuras sin que duerma en la cama');
+      if (s.dormida && !['libre', 'sentada', 'cama'].includes(s.estado)) anotarFalla('dormida en "' + s.estado + '"');
+      const de = s.descanso;
+      if (!(de.cansancio >= 0 && de.cansancio <= 1) || !(de.sueno >= 0 && de.sueno <= 1)) anotarFalla('sueño fuera de rango (' + de.cansancio + ', ' + de.sueno + ')');
+      if (de.acostada !== (s.estado === 'cama') && s.estado !== 'cayendo') anotarFalla('la cama y el sueño guardado no coinciden (' + s.estado + ', acostada ' + de.acostada + ')');
+      if (!(Number.isInteger(s.mundo.conchas) && s.mundo.conchas >= 0 && s.mundo.conchas <= 7)) anotarFalla('conchitas inválidas (' + s.mundo.conchas + ')');
+      if (s.mundo.charlando && (s.cuarto !== 6 || s.modo !== 'casa')) anotarFalla('charla con Hello Kitty fuera de la playa');
+      if (s.pesas && s.estado !== 'libre') anotarFalla('levantando pesas en "' + s.estado + '"');
       if (marco.classList.contains('en-banera') !== (s.estado === 'banera' && s.modo === 'casa')) {
         anotarFalla('el kit del baño no coincide con el estado (' + s.estado + ')');
       }
@@ -150,6 +164,9 @@
     let notasVistas = 0, firmaLista = '', notasDeLaLista = 0;
     let notasGuardadas = null;
     try { notasGuardadas = localStorage.getItem('nella-notas') + '|' + localStorage.getItem('nella-encargos'); } catch (err) { notasGuardadas = null; }
+    /* El sueño, la sed, las conchitas y la frase del día tampoco se guardan durante la prueba. */
+    const CLAVES_INTACTAS = ['nella-estado', 'nella-mundo', 'nella-frase-dia', 'nella-avisos', 'nella-ultima-visita', 'nella-primera-visita'];
+    const leerIntactas = () => { try { return CLAVES_INTACTAS.map((k) => localStorage.getItem(k)).join('|'); } catch (err) { return null; } };
     function irAlPatio() {
       if (N.interno().cuarto === 3) return;
       document.querySelector('#ambientes .amb[data-cuarto="3"]').click();
@@ -226,6 +243,30 @@
       }
       evento('pointerup', x, y);
       pasa(0.8);
+    }
+    let trotes = 0, charlas = 0, conchasJuntadas = 0, noches = 0;
+    function irA(c) {
+      if (N.interno().cuarto === c) return true;
+      document.querySelector('#ambientes .amb[data-cuarto="' + c + '"]').click();
+      pasa(1.8);
+      return N.interno().cuarto === c;
+    }
+    function tocarEn(nombre) {
+      const p = N.puntoDeObjeto(nombre);
+      evento('pointerdown', p.x, p.y); pasa(0.08); evento('pointerup', p.x, p.y);
+    }
+    function llevarA(nombre) {
+      let [x, y] = sobreElla();
+      evento('pointerdown', x, y);
+      pasa(0.6);
+      const destino = N.puntoDeObjeto(nombre);
+      const x0 = x, y0 = y;
+      for (let i = 1; i <= 12; i++) {
+        x = x0 + (destino.x - x0) * i / 12; y = y0 + (destino.y - y0) * i / 12;
+        pasa(PASO); evento('pointermove', x, y);
+      }
+      evento('pointerup', x, y);
+      pasa(0.9);
     }
     function botonDeAmbiente() {
       const b = document.querySelectorAll('#ambientes .amb');
@@ -336,6 +377,7 @@
         const s0 = N.interno();
         if (s0.cuarto !== 3) return;
         if (s0.estado !== 'columpio') { anotarFalla('no se subió al columpio al soltarla encima (quedó en "' + s0.estado + '")'); return; }
+        if (s0.columpio.frenar) return;   /* ya estaba arriba, frenando después de una vuelta: ahí no se la puede empujar */
         const antes = s0.columpio.vueltas;
         for (let i = 0; i < 30 && N.interno().columpio.vueltas === antes && N.interno().estado === 'columpio'; i++) { deslizar(); pasa(0.45); }
         if (N.interno().columpio.vueltas === antes) { anotarFalla('30 empujones y no dio la vuelta completa'); return; }
@@ -387,9 +429,11 @@
         firmaLista = '';   /* lista nueva aunque tenga los mismos encargos */
         N.patio.pasarUnDia();   /* que se pueda regar hoy */
         const corazones0 = N.interno().corazones, deseos0 = N.interno().encargos.deseos;
-        /* Recorre los cuatro ambientes llegando a cada uno (el de partida cuenta al volver) y termina en el patio. */
+        /* Recorre los cinco ambientes de la casa llegando a cada uno (el de partida cuenta al volver) y termina en el patio. */
         const actual = N.interno().cuarto;
-        const orden = actual === 3 ? [0, 1, 2, 3] : [0, 1, 2].filter((c) => c !== actual).concat([actual, 3]);
+        const orden = [4, 0, 1, 2].filter((c) => c !== actual);
+        if (actual <= 4 && actual !== 3) orden.push(actual);
+        orden.push(3);
         for (const c of orden) {
           document.querySelector('#ambientes .amb[data-cuarto="' + c + '"]').click();
           pasa(1.8);
@@ -476,6 +520,93 @@
         const f = N.puntoDeObjeto('florero');
         evento('pointerdown', f.x, f.y); pasa(0.08); evento('pointerup', f.x, f.y);
       }],
+      /* ----- Versión 1.1 ----- */
+      ['acostarla en la cama', 1.5, () => { if (irA(4)) llevarA('cama'); }],
+      ['tocar la cama', 0.8, () => { if (irA(4)) tocarEn('cama'); }],
+      /* De punta a punta: a la cama, se duerme, una caricia la despierta a medias y se vuelve a dormir. */
+      ['cama completa', 0.7, () => {
+        pasa(2);
+        if (!irA(4)) return;
+        llevarA('cama');
+        const s0 = N.interno();
+        if (s0.cuarto !== 4) return;
+        if (s0.estado !== 'cama') { anotarFalla('no se acostó al soltarla sobre la cama (quedó en "' + s0.estado + '")'); return; }
+        pasa(2.6);
+        const s1 = N.interno();
+        if (s1.estado !== 'cama') return;   /* una siesta de día puede terminar enseguida si ya estaba descansada */
+        if (!s1.dormida) { anotarFalla('en la cama y no se durmió'); return; }
+        if (!marco.classList.contains('durmiendo')) anotarFalla('duerme en la cama y el cuarto no se oscureció');
+        noches++;
+        const [x, y] = sobreElla();
+        evento('pointerdown', x, y); pasa(0.08); evento('pointerup', x, y);
+        pasa(0.3);
+        const s2 = N.interno();
+        if (s2.estado === 'cama' && s2.dormida) anotarFalla('una caricia no la despertó en la cama');
+        pasa(1.5);
+        const [x2, y2] = sobreElla();
+        evento('pointerdown', x2, y2); pasa(0.6);
+        evento('pointermove', x2 + 120, y2 - 60); pasa(0.2); evento('pointerup', x2 + 120, y2 - 60);
+        pasa(1.5);
+        if (N.interno().estado === 'cama' && N.interno().descanso.acostada === false) anotarFalla('quedó en la cama sin estar acostada');
+      }],
+      ['ir al gimnasio', 1, () => irA(5)],
+      ['subirla a la trotadora', 1.2, () => { if (irA(5)) llevarA('trotadora'); }],
+      ['tocar la trotadora', 0.8, () => { if (irA(5)) tocarEn('trotadora'); }],
+      ['tocar las pesas', 1, () => { if (irA(5)) tocarEn('pesas'); }],
+      ['tocar el bebedero', 0.8, () => { if (irA(5)) tocarEn('bebedero'); }],
+      /* De punta a punta: trota hasta cansarse, se baja sola, le da sed y toma agua del bebedero. */
+      ['trote completo', 0.7, () => {
+        pasa(2);
+        if (!irA(5)) return;
+        llevarA('trotadora');
+        const s0 = N.interno();
+        if (s0.cuarto !== 5) return;
+        if (s0.estado !== 'trotadora') { anotarFalla('no se subió a la trotadora al soltarla encima (quedó en "' + s0.estado + '")'); return; }
+        pasa(13);
+        const s1 = N.interno();
+        if (s1.estado === 'trotadora') { anotarFalla('no se bajó sola de la trotadora'); return; }
+        if (!s1.trote.completa) anotarFalla('se bajó de la trotadora sin terminar de trotar');
+        pasa(4);
+        if (!N.interno().descanso.sed) { anotarFalla('después de trotar no le dio sed'); return; }
+        trotes++;
+        tocarEn('bebedero');
+        pasa(0.5);
+        if (N.interno().descanso.sed && N.interno().cuarto === 5) anotarFalla('tomó del bebedero y sigue con sed');
+      }],
+      ['ir a la playa', 1, () => irA(6)],
+      ['tocar a Hello Kitty', 1, () => { if (irA(6)) tocarEn('kitty'); }],
+      ['juntar una conchita', 1.5, () => {
+        if (!irA(6)) return;
+        const antes = N.interno().mundo.juntadas;
+        tocarEn('concha' + Math.floor(azar() * 3));
+        if (N.interno().mundo.juntadas > antes) conchasJuntadas++;
+      }],
+      ['caminar por la arena', 1, () => {
+        if (!irA(6)) return;
+        const c = lienzo.getBoundingClientRect();
+        for (let i = 0; i < 3; i++) {
+          const x = c.left + c.width * (0.15 + azar() * 0.5), y = c.top + c.height * (0.72 + azar() * 0.08);
+          evento('pointerdown', x, y); pasa(0.08); evento('pointerup', x, y); pasa(1.2);
+        }
+      }],
+      /* De punta a punta: una charla entera con Hello Kitty. */
+      ['charla completa', 0.6, () => {
+        pasa(2);
+        if (!irA(6)) return;
+        const antes = N.interno().mundo.charlas;
+        tocarEn('kitty');
+        if (!N.interno().mundo.charlando) return;   /* My Melody estaba delante o venía en el aire: no es una falla */
+        pasa(13.5);
+        const s1 = N.interno();
+        if (s1.cuarto !== 6) return;
+        if (s1.mundo.charlando) anotarFalla('la charla con Hello Kitty no terminó');
+        else if (s1.mundo.charlas !== antes + 1) anotarFalla('la charla con Hello Kitty no contó');
+        else charlas++;
+      }],
+      ['página de pasear', 0.6, () => document.getElementById(azar() < 0.5 ? 'btn-pasear' : 'btn-volver-casa').click()],
+      ['darle sueño', 0.4, () => document.getElementById('btn-sueno').click()],
+      ['darle sed', 0.4, () => document.getElementById('btn-sed').click()],
+      ['cambiar la hora', 0.3, () => document.getElementById('btn-noche').click()],
       ['llenar el refri', 0.4, () => document.getElementById('btn-llenar').click()],
       ['darle hambre', 0.6, () => document.getElementById('btn-hambre').click()],
       ['pasar un día', 0.3, () => document.getElementById('btn-olvido').click()],
@@ -490,6 +621,7 @@
 
     performance.now = () => reloj;
     N.silenciar(true);
+    const intactas = leerIntactas();
     try {
       while (simulado < segundos) {
         const [nombre, , hacer] = elegir();
@@ -501,7 +633,7 @@
       /* Al final, sin tocarla: tiene que quedar libre, sentada en la silla o quieta en la bañera. */
       pasa(4);
       const fin = N.interno();
-      if (!['libre', 'sentada', 'banera', 'columpio'].includes(fin.estado)) anotarFalla('después de 4 s sin tocarla sigue en "' + fin.estado + '"');
+      if (!['libre', 'sentada', 'banera', 'columpio', 'cama', 'trotadora'].includes(fin.estado)) anotarFalla('después de 4 s sin tocarla sigue en "' + fin.estado + '"');
     } catch (err) {
       anotarFalla('error: ' + (err && err.message ? err.message : err));
     } finally {
@@ -512,6 +644,8 @@
         const ahora = localStorage.getItem('nella-notas') + '|' + localStorage.getItem('nella-encargos');
         if (notasGuardadas !== null && ahora !== notasGuardadas) anotarFalla('la prueba cambió las Notas o los encargos guardados');
       } catch (err) { /* sin almacenamiento */ }
+      if (intactas !== null && leerIntactas() !== intactas) anotarFalla('la prueba cambió el estado guardado (sueño, sed, playa o fechas)');
+      if (N.recargarEstado) N.recargarEstado();
       N.silenciar(false);
       N.callar();
       N.tienda.cerrar(false);
@@ -528,13 +662,14 @@
       'Acciones al azar: ' + acciones + ' (semilla ' + semilla + ') · comió ' + bocados + ' veces · compró ' + compras + ' veces · quedó limpia ' + banos + ' veces',
       'Columpio: ' + vueltas + ' vueltas completas · flores regadas ' + riegos + ' veces · Kuromi descubierta ' + kuromis + ' veces',
       'Encargos cumplidos en la prueba completa: ' + encargosHechos + ' · deseos preparados: ' + deseos,
+      'Durmió en la cama ' + noches + ' veces · trotó ' + trotes + ' veces · charló con Hello Kitty ' + charlas + ' veces · conchitas: ' + conchasJuntadas,
       ...Object.keys(conteo).map((k) => '  · ' + k + ': ' + conteo[k]),
       'Tiempo máximo en cada estado:',
       ...Object.keys(maxPorEstado).map((k) => '  · ' + k + ': ' + maxPorEstado[k].toFixed(2) + ' s'),
       '',
       'La escena quedó en un estado al azar: recarga la página para seguir jugando.'
     ];
-    const informe = { ok, fallas, acciones, bocados, compras, banos, vueltas, riegos, kuromis, encargosHechos, deseos, simulado, semilla, conteo, maxPorEstado, vecesPorEstado, texto: lineas.join('\n') };
+    const informe = { ok, fallas, acciones, bocados, compras, banos, vueltas, riegos, kuromis, encargosHechos, deseos, noches, trotes, charlas, conchasJuntadas, simulado, semilla, conteo, maxPorEstado, vecesPorEstado, texto: lineas.join('\n') };
     console.log('[mono loco]\n' + informe.texto);
     return informe;
   }

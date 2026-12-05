@@ -2,7 +2,7 @@
 
 Una mascota virtual en 3D de **My Melody**, hecha a mano como regalo por Nico para su pareja, **Antonella**. 🎀
 
-La cuidas en sesiones cortas cada día: le das cariño, de comer y un baño, la columpias y riegas sus flores. Con cada encargo cumplido junta Notas Rosas, y cada ocho notas se cumple un deseo.
+La cuidas en sesiones cortas cada día: le das cariño, de comer y un baño, la columpias, riegas sus flores, la llevas a la playa o al gimnasio y la acuestas en su camita. Con cada encargo cumplido junta Notas Rosas, y cada ocho notas se cumple un deseo.
 
 ![Título](docs/capturas/titulo.jpg)
 
@@ -11,15 +11,22 @@ La cuidas en sesiones cortas cada día: le das cariño, de comer y un baño, la 
 | ![Sala](docs/capturas/sala.jpg) | ![Cocina y refri](docs/capturas/cocina.jpg) |
 | ![Tiendita](docs/capturas/tiendita.jpg) | ![Baño](docs/capturas/bano.jpg) |
 | ![Patio con Kuromi](docs/capturas/patio-kuromi.jpg) | ![Encargos del día](docs/capturas/encargos.jpg) |
-| ![Créditos](docs/capturas/creditos.jpg) | ![Final de la Nota 100](docs/capturas/final.jpg) |
+| ![Su cuarto, de noche](docs/capturas/cuarto.jpg) | ![Gimnasio](docs/capturas/gimnasio.jpg) |
+| ![Playa con Hello Kitty](docs/capturas/playa.jpg) | ![Final de la Nota 100](docs/capturas/final.jpg) |
+| ![Créditos](docs/capturas/creditos.jpg) | |
 
 ## Qué tiene
 
-- **Cuatro ambientes:** sala, cocina, baño y patio, con My Melody hecha en 3D por código, con contorno de tinta y sombreado de caricatura.
+- **Una casa de cinco ambientes** (su cuarto, sala, cocina, baño y patio) y dos lugares para pasear (playa y gimnasio), con My Melody hecha en 3D por código, con contorno de tinta y sombreado de caricatura.
 - **Gestos:** tocarla es cariño, arrastrar rápido es un manotazo (se bambolea como un tentetieso), mantener apretado la levanta y tocar el piso la hace caminar.
-- **Cocina:** silla, refrigerador de dos páginas con 11 comidas en 3D, hambre que sube con el tiempo real y una tiendita que se paga con corazones ♥.
+- **Cocina:** silla, refrigerador de tres páginas con 18 comidas en 3D (dulces, platos sanos, bebidas y un café que la deja eléctrica), hambre que sube con el tiempo real y una tiendita que se paga con corazones ♥.
 - **Baño:** jabón con espuma, regadera y una sacudida como de perrito. Si pasan días sin visitarla, se ensucia y se pone triste.
 - **Patio:** columpio con física de péndulo (y vuelta completa si la empujas de más), flores que crecen con los días y van en ramo al florero de la sala, y Kuromi espiando por la cerca.
+- **Su cuarto:** una cama para la siesta y para dormir de noche. Si la acuestas de noche, sigue dormida aunque cierres el juego y amanece descansada.
+- **Gimnasio:** trotadora, pesitas y bebedero. Después de correr le da sed.
+- **Playa:** olas, música tropical, huellas en la arena, conchitas para juntar y Hello Kitty para charlar.
+- **Frase del día:** cada día dice algo distinto al entrar.
+- **Recordatorio:** en Android, si un día no entras, My Melody manda un solo aviso a las 10:30 pm (se puede apagar).
 - **Encargos del día:** tres deseos "Ojalá…" por día. Dan Notas Rosas, cartas y páginas de la Kuromi Note. Al llegar a 100 Notas viene un final especial.
 - **Sin internet:** todo va dentro del juego. Los sonidos se generan con código, sin archivos de audio.
 

@@ -6,19 +6,28 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 /* llena: cuánto le baja el hambre (de 0 a 1). precio: en corazones. paquete: cuántas trae cada compra. */
 /* frase: lo que dice al comerla (si no tiene, "¡Gracias!"). postre: cuenta para "algo dulcecito".
-   El orden es el del refri: seis por página. */
+   bebida: quita la sed. sana: cuenta para "comer sanito". reaccion 'electrica': el café.
+   El orden es el del refri: seis por página (dulces, más dulces, y platos sanos con bebidas).
+   Lo guardado va por id: se puede reordenar o agregar sin tocar la partida. */
 export const COMIDAS = [
-  { id: 'fresas', nombre: 'Fresas', llena: 0.15, precio: 6, paquete: 3, inicial: 3, reaccion: 'normal' },
+  { id: 'fresas', nombre: 'Fresas', llena: 0.15, precio: 6, paquete: 3, inicial: 3, reaccion: 'normal', sana: true },
   { id: 'galletas', nombre: 'Galletas', llena: 0.2, precio: 4, inicial: 3, reaccion: 'normal' },
-  { id: 'leche', nombre: 'Leche', llena: 0.1, precio: 3, inicial: 2, reaccion: 'normal' },
-  { id: 'matcha', nombre: 'Matcha latte', llena: 0.1, precio: 5, inicial: 1, reaccion: 'normal', frase: '¡Mmm, matcha!' },
+  { id: 'leche', nombre: 'Leche', llena: 0.1, precio: 3, inicial: 2, reaccion: 'normal', bebida: true },
+  { id: 'matcha', nombre: 'Matcha latte', llena: 0.1, precio: 5, inicial: 1, reaccion: 'normal', frase: '¡Mmm, matcha!', bebida: true },
   { id: 'pudin', nombre: 'Pudín', llena: 0.3, precio: 8, inicial: 0, reaccion: 'normal', postre: true },
   { id: 'dona', nombre: 'Dona', llena: 0.2, precio: 5, inicial: 1, reaccion: 'normal', frase: '¡Una dona! ¡Qué rica!', postre: true },
   { id: 'pastel', nombre: 'Pastel de almendras', llena: 0.45, precio: 12, inicial: 1, reaccion: 'favorita', postre: true },
   { id: 'chocolate', nombre: 'Pastel de chocolate', llena: 0.35, precio: 9, inicial: 0, reaccion: 'normal', frase: '¡Chocolate! ¡Qué delicia!', postre: true },
   { id: 'cheesecake', nombre: 'Cheesecake de pistacho', llena: 0.35, precio: 10, inicial: 0, reaccion: 'normal', frase: '¡Qué cremoso!', postre: true },
   { id: 'tiramisu', nombre: 'Tiramisú', llena: 0.35, precio: 10, inicial: 0, reaccion: 'normal', frase: '¡Mmm, tiramisú!', postre: true },
-  { id: 'rakkyo', nombre: 'Rakkyo', llena: 0.05, precio: 2, inicial: 0, reaccion: 'agria' }
+  { id: 'rakkyo', nombre: 'Rakkyo', llena: 0.05, precio: 2, inicial: 0, reaccion: 'agria' },
+  { id: 'cafe', nombre: 'Café', llena: 0.05, precio: 4, inicial: 1, reaccion: 'electrica', bebida: true },
+  { id: 'ensalada', nombre: 'Ensalada', llena: 0.25, precio: 5, inicial: 1, reaccion: 'normal', frase: '¡Qué fresquita! Me siento sanita', sana: true },
+  { id: 'omelette', nombre: 'Omelette', llena: 0.3, precio: 6, inicial: 1, reaccion: 'normal', frase: '¡Qué esponjoso!', sana: true },
+  { id: 'bistec', nombre: 'Bistec', llena: 0.5, precio: 10, inicial: 1, reaccion: 'normal', frase: '¡Qué jugoso! Ahora soy fuerte', sana: true },
+  { id: 'yogur', nombre: 'Yogur con frutas', llena: 0.2, precio: 5, inicial: 0, reaccion: 'normal', frase: '¡Mmm, con frutitas!', sana: true },
+  { id: 'agua', nombre: 'Agua', llena: 0.03, precio: 1, inicial: 2, reaccion: 'normal', frase: '¡Glu, glu! Agüita fresca', bebida: true },
+  { id: 'jugo', nombre: 'Jugo de naranja', llena: 0.1, precio: 4, inicial: 1, reaccion: 'normal', frase: '¡Qué dulce la naranja!', bebida: true }
 ];
 const POR_PAGINA = 6;
 
@@ -92,7 +101,8 @@ export function crearCocina(ctx) {
     guardar();
     pintarBandeja();
   }
-  const hayComida = () => COMIDAS.some((c) => datos.inventario[c.id] > 0);
+  /* Solo cuenta lo que de verdad saca el hambre (el agua, el café y el rakkyo casi no llenan). */
+  const hayComida = () => COMIDAS.some((c) => c.llena >= 0.1 && datos.inventario[c.id] > 0);
 
   /* ---------- Modelos 3D de la comida ---------- */
 
@@ -155,7 +165,172 @@ export function crearCocina(ctx) {
     return g;
   }
 
+  /* Vaso transparente con una bebida de color (agua, jugo). Como el del matcha: sin contorno
+     de tinta por dentro; lo dibujan dos aros finos. */
+  function vaso(color, opacidad, adornar) {
+    const g = new T.Group();
+    const bebida = new T.Mesh(new T.CylinderGeometry(0.122, 0.102, 0.3, 28), pintura(color, { transparent: opacidad < 1, opacity: opacidad }));
+    bebida.position.y = -0.02;
+    g.add(bebida);
+    [[-0.04, 0.02], [0.05, -0.03]].forEach(([x, z], i) => {
+      const hielo = new T.Mesh(new RoundedBoxGeometry(0.07, 0.07, 0.07, 2, 0.015), pintura(0xf4fbff, { transparent: true, opacity: 0.85 }));
+      hielo.position.set(x, 0.13, z);
+      hielo.rotation.set(0.4 * i, 0.6, 0.2);
+      g.add(hielo);
+    });
+    const cristal = new T.Mesh(new T.CylinderGeometry(0.14, 0.12, 0.38, 32, 1, true),
+      pintura(0xeaf6ff, { transparent: true, opacity: 0.35, depthWrite: false, side: T.DoubleSide }));
+    g.add(cristal);
+    const fondo = new T.Mesh(new T.CylinderGeometry(0.12, 0.12, 0.03, 28), pintura(0xeaf6ff, { transparent: true, opacity: 0.5 }));
+    fondo.position.y = -0.18;
+    g.add(fondo);
+    [[0.14, 0.19], [0.12, -0.19]].forEach(([radio, y]) => {
+      const aro = new T.Mesh(new T.TorusGeometry(radio, 0.008, 6, 40), tinta);
+      aro.rotation.x = Math.PI / 2;
+      aro.position.y = y;
+      g.add(aro);
+    });
+    if (adornar) adornar(g);
+    return g;
+  }
+
   const MODELOS = {
+    /* ----- Platos sanos y bebidas (versión 1.1) ----- */
+    ensalada() {
+      const g = new T.Group();
+      const tazon = parte(elipsoide(0.27, 0.13, 0.27, 24, 12), pintura(0xffe1ec), 0.02);
+      tazon.position.y = -0.07;
+      g.add(tazon);
+      [[-0.12, 0.03, 0.3], [0.1, 0.06, -0.4], [0, -0.09, 1.2], [-0.03, 0.1, 2.1], [0.14, -0.06, 0.8]].forEach(([x, z, giro], i) => {
+        const hoja = parte(elipsoide(0.13, 0.035, 0.09, 14, 8), pintura(i % 2 ? 0x8fd07a : 0x6fbf62), 0.012);
+        hoja.position.set(x, 0.05 + (i % 3) * 0.018, z);
+        hoja.rotation.set(0.25, giro, 0.2);
+        g.add(hoja);
+      });
+      [[-0.1, -0.06], [0.11, 0.07], [0.02, 0.02]].forEach(([x, z]) => {
+        const tomate = parte(elipsoide(0.055, 0.05, 0.055, 12, 8), pintura(0xff5a4f), 0.01);
+        tomate.position.set(x, 0.11, z);
+        g.add(tomate);
+      });
+      [[0.02, 0.13, 0.5], [-0.16, 0.0, -0.3]].forEach(([x, z, giro]) => {
+        const pepino = parte(new T.CylinderGeometry(0.06, 0.06, 0.02, 16), pintura(0xd8f0b4), 0.01);
+        pepino.position.set(x, 0.11, z);
+        pepino.rotation.set(0.5, giro, 0.3);
+        g.add(pepino);
+      });
+      return g;
+    },
+    omelette() {
+      const g = new T.Group();
+      const plato = parte(new T.CylinderGeometry(0.31, 0.29, 0.04, 28), pintura(0xffffff), 0.015);
+      plato.position.y = -0.12;
+      g.add(plato);
+      const huevo = parte(elipsoide(0.24, 0.085, 0.14, 24, 14), pintura(0xffd75a), 0.02);
+      huevo.position.y = -0.03;
+      g.add(huevo);
+      /* Un chorrito de salsa en zigzag y unas hojitas. */
+      [-0.12, -0.04, 0.04, 0.12].forEach((x, i) => {
+        const salsa = new T.Mesh(new T.CapsuleGeometry(0.016, 0.07, 3, 8), pintura(0xe8334f));
+        salsa.position.set(x, 0.05 - Math.abs(x) * 0.12, 0.03);
+        salsa.rotation.set(Math.PI / 2, 0, i % 2 ? 0.7 : -0.7);
+        g.add(salsa);
+      });
+      [[0.2, 0.12], [0.24, 0.05]].forEach(([x, z]) => {
+        const hoja = parte(elipsoide(0.045, 0.02, 0.03, 10, 6), pintura(0x6fbf62), 0.008);
+        hoja.position.set(x, -0.09, z);
+        g.add(hoja);
+      });
+      return g;
+    },
+    bistec() {
+      const g = new T.Group();
+      const plato = parte(new T.CylinderGeometry(0.32, 0.3, 0.04, 28), pintura(0xffffff), 0.015);
+      plato.position.y = -0.12;
+      g.add(plato);
+      const carne = parte(elipsoide(0.2, 0.06, 0.15, 22, 12), pintura(0xa7603f), 0.02);
+      carne.position.set(-0.05, -0.05, 0.02);
+      carne.rotation.y = 0.3;
+      g.add(carne);
+      [-0.09, 0, 0.09].forEach((x) => {
+        const marca = new T.Mesh(new T.CapsuleGeometry(0.011, 0.14, 3, 6), pintura(0x5e3320));
+        marca.position.set(x - 0.05, 0.008, 0.02);
+        marca.rotation.set(Math.PI / 2, 0, 0.5);
+        g.add(marca);
+      });
+      /* Brócoli y un poquito de puré. */
+      [[0.17, -0.1], [0.23, -0.03]].forEach(([x, z]) => {
+        const tallo = parte(new T.CylinderGeometry(0.02, 0.025, 0.07, 8), pintura(0xa8d98a), 0.008);
+        tallo.position.set(x, -0.07, z);
+        g.add(tallo);
+        const copa = parte(elipsoide(0.055, 0.045, 0.055, 12, 8), pintura(0x4fa85a), 0.012);
+        copa.position.set(x, -0.015, z);
+        g.add(copa);
+      });
+      const pure = parte(elipsoide(0.085, 0.055, 0.075, 14, 10), pintura(0xfff0b8), 0.012);
+      pure.position.set(0.15, -0.06, 0.12);
+      g.add(pure);
+      return g;
+    },
+    /* Taza de café con su platito y un corazón de espuma. */
+    cafe() {
+      const g = new T.Group();
+      const platito = parte(new T.CylinderGeometry(0.26, 0.22, 0.03, 28), pintura(0xffc4d8), 0.015);
+      platito.position.y = -0.16;
+      g.add(platito);
+      g.add(parte(new T.CylinderGeometry(0.17, 0.13, 0.26, 28), pintura(0xffffff), 0.02));
+      const asa = parte(new T.TorusGeometry(0.075, 0.024, 10, 20), pintura(0xffffff), 0.014);
+      asa.position.set(0.19, 0, 0);
+      g.add(asa);
+      const liquido = new T.Mesh(new T.CylinderGeometry(0.155, 0.155, 0.02, 28), pintura(0x7a4a2c));
+      liquido.position.y = 0.125;
+      g.add(liquido);
+      const espuma = new T.Mesh(new T.ShapeGeometry(corazon(0.16)), new T.MeshBasicMaterial({ color: 0xf6e3cf }));
+      espuma.rotation.x = -Math.PI / 2;
+      espuma.position.y = 0.137;
+      g.add(espuma);
+      [-0.05, 0.05].forEach((x, i) => {
+        const vapor = new T.Mesh(new T.CapsuleGeometry(0.014, 0.09, 3, 8), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 }));
+        vapor.position.set(x, 0.27 + i * 0.04, 0);
+        vapor.rotation.z = i ? -0.3 : 0.3;
+        g.add(vapor);
+      });
+      g.rotation.x = 0.3;
+      return g;
+    },
+    agua() { return vaso(0x8fd3ff, 0.75, null); },
+    jugo() {
+      return vaso(0xffa63d, 0.95, (g) => {
+        const rodaja = parte(new T.CylinderGeometry(0.085, 0.085, 0.022, 20), pintura(0xffc15a), 0.01);
+        rodaja.position.set(-0.13, 0.2, 0);
+        rodaja.rotation.set(Math.PI / 2, 0, 0);
+        g.add(rodaja);
+        const centro = new T.Mesh(new T.CircleGeometry(0.06, 16), new T.MeshBasicMaterial({ color: 0xffe2a0 }));
+        centro.position.set(-0.13, 0.2, 0.013);
+        g.add(centro);
+        const pajita = parte(new T.CylinderGeometry(0.018, 0.018, 0.5, 12), pintura(0xff86b6), 0.01);
+        pajita.position.set(0.04, 0.16, 0);
+        pajita.rotation.z = -0.25;
+        g.add(pajita);
+      });
+    },
+    /* Copa de yogur con frutitas. */
+    yogur() {
+      const g = new T.Group();
+      const copa = parte(new T.CylinderGeometry(0.19, 0.1, 0.24, 28), pintura(0xe8f6ff), 0.02);
+      g.add(copa);
+      const base = parte(new T.CylinderGeometry(0.12, 0.14, 0.03, 24), pintura(0xe8f6ff), 0.012);
+      base.position.y = -0.135;
+      g.add(base);
+      const crema = parte(elipsoide(0.18, 0.07, 0.18, 22, 10), pintura(0xfff6fa), 0.014);
+      crema.position.y = 0.12;
+      g.add(crema);
+      [[-0.08, 0.02, 0xff4f6d, 0.05], [0.07, 0.05, 0x5b6fd8, 0.036], [0.02, -0.07, 0x5b6fd8, 0.036], [0.1, -0.04, 0xffb347, 0.042]].forEach(([x, z, color, radio]) => {
+        const fruta = parte(elipsoide(radio, radio, radio, 12, 8), pintura(color), 0.01);
+        fruta.position.set(x, 0.185, z);
+        g.add(fruta);
+      });
+      return g;
+    },
     fresas() {
       const g = new T.Group();
       [[-0.14, 0, 0.04, 0.25], [0.14, 0.02, 0.02, -0.25], [0, 0.06, -0.1, 0]].forEach(([x, y, z, giro]) => {

@@ -3,11 +3,15 @@
    y sombreado suave de dos tonos. Sirve para decidir el estilo y medir
    fluidez, respuesta al toque y tipo de puntero. */
 import * as THREE from 'three';
-import { construirCuartos, CUARTOS, ANCHO_CUARTO } from './cuartos.js?v=9';
-import { crearCocina, COMIDAS } from './cocina.js?v=3';
-import { crearTienda } from './tienda.js?v=3';
+import { construirCuartos, CUARTOS, ANCHO_CUARTO, ORDEN_CASA } from './cuartos.js?v=12';
+import { crearCocina, COMIDAS } from './cocina.js?v=4';
+import { crearTienda } from './tienda.js?v=4';
 import { crearPatio } from './patio.js?v=11';
-import { crearEncargos } from './encargos.js?v=3';
+import { crearEncargos } from './encargos.js?v=4';
+import { crearDescanso, SUENO_PARA_BOSTEZAR } from './descanso.js?v=1';
+import { crearMundo } from './mundo.js?v=1';
+import { crearAvisos } from './avisos.js?v=1';
+import { FRASES_DEL_DIA, COMENTARIOS, FRASES_DE_SUENO } from './frases.js?v=1';
 
 const TINTA = 0x3d2229;
 const ROSA = 0xf589b8;
@@ -675,6 +679,10 @@ const CUARTO_BANO = 2;
 const EN_BANERA = cuartos.banera.getWorldPosition(new THREE.Vector3());
 EN_BANERA.y = 0.9;
 const CUARTO_PATIO = 3;
+const CUARTO_DORMITORIO = 4, CUARTO_GIMNASIO = 5, CUARTO_PLAYA = 6;
+/* Dónde queda su raíz recostada en la cama y parada en la trotadora. */
+const EN_CAMA = cuartos.cama.localToWorld(new THREE.Vector3(0, 1.08, -0.95));
+const EN_TROTADORA = cuartos.trotadora.localToWorld(new THREE.Vector3(-0.3, 0.36, 0));
 
 /* Luces */
 escena.add(new THREE.HemisphereLight(0xfff6fa, 0xf5cdb8, 2.2));
@@ -716,7 +724,8 @@ const r = {
   ladeoZ: new Resorte(75, 4.5),
   empuje: new Resorte(60, 9),
   caida: new Resorte(40, 9),
-  asiento: new Resorte(60, 12)
+  asiento: new Resorte(60, 12),
+  acostar: new Resorte(40, 10)
 };
 
 const PASO = 1 / 240, MAX_PASOS = 60;
@@ -736,7 +745,7 @@ let ultimoToque = -10;
    Cada estado que no es 'libre' tiene un tiempo máximo: si algo falla, vuelve sola. */
 let cuarto = 0;
 let estado = 'libre', estadoDesde = 0;
-const MAX_ESTADO = { cargada: 30, cayendo: 2, transicion: 2.5, sentada: 90, comiendo: 4, banera: 150, columpio: 120 };
+const MAX_ESTADO = { cargada: 30, cayendo: 2, transicion: 2.5, sentada: 90, comiendo: 4, banera: 150, columpio: 120, trotadora: 16, cama: 1e9 };
 let cambio = null;
 let mareoHasta = 0;
 const GRAVEDAD = 30;
@@ -744,7 +753,10 @@ const carga = { offset: new THREE.Vector3(), z: 0, meta: new THREE.Vector3(), pr
 const planoCarga = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 const caida = { h0: 0, x0: 0, z0: 0, x1: 0, z1: 0, y1: 0, dur: 0, inicio: 0, alTerminar: 'libre', luego: null, despues: null, arco: 0 };
 const centro = () => CUARTOS[cuarto].x;
-function cambiarEstado(nuevo) { estado = nuevo; estadoDesde = t; }
+function cambiarEstado(nuevo) {
+  if (estado === 'cama' && nuevo !== 'cama') alSalirDeCama();
+  estado = nuevo; estadoDesde = t;
+}
 /* La cocina (cocina.js) se crea al final del archivo; hasta entonces vale null. */
 let cocina = null;
 /* Los corazones y la tiendita (tienda.js), también se crean al final. */
@@ -753,14 +765,18 @@ let tienda = null;
 let patio = null;
 /* Los encargos del día y las Notas Rosas (encargos.js). */
 let encargos = null;
+/* Sueño, sed y suciedad guardados (descanso.js); playa y gimnasio (mundo.js); recordatorios (avisos.js). */
+let descanso = null, mundo = null, avisos = null;
+const somnolienta = () => !!descanso && !dormida && descanso.sueno() >= SUENO_PARA_BOSTEZAR;
 const hambrienta = () => !!cocina && cocina.hambre() > 0.8;
 /* Lo que está comiendo y en qué momento va. */
 const comida = { modelo: null, inicio: 0, mordidas: 0, enSilla: false, reaccion: 'normal', frase: '', reaccionado: false };
 const enSilla = () => estado === 'sentada' || (estado === 'comiendo' && comida.enSilla);
 /* Acomodada en un mueble: en la silla, en la bañera o en el columpio. Ahí también responde a los gestos. */
-const acomodada = () => estado === 'sentada' || estado === 'banera' || estado === 'columpio';
-const enMueble = () => enSilla() || estado === 'banera' || estado === 'columpio';
-const alturaMueble = () => (estado === 'banera' ? EN_BANERA.y : ASIENTO.y);
+const acomodada = () => estado === 'sentada' || estado === 'banera' || estado === 'columpio' || estado === 'cama' || estado === 'trotadora';
+/* Muebles donde queda sentada (en la trotadora va de pie). */
+const enMueble = () => enSilla() || estado === 'banera' || estado === 'columpio' || estado === 'cama';
+const alturaMueble = () => (estado === 'banera' ? EN_BANERA.y : estado === 'cama' ? EN_CAMA.y : ASIENTO.y);
 const responde = () => estado === 'libre' || acomodada();
 let anticipando = false, negarHasta = 0, estremecerHasta = 0, proximoRugido = 0, panzaHasta = 0, proximaBarra = 0;
 let proximoAvisoHambre = 0, ultimaFrase = '';
@@ -848,6 +864,8 @@ function pasarUnDia() {
   if (cocina) cocina.sumarHoras(24);
   if (patio) patio.pasarUnDia();
   if (encargos) encargos.pasarUnDia();
+  if (mundo) mundo.pasarUnDia();
+  if (descanso) { descanso.avanzarHoras(24); descanso.fijarSuciedad(suciedad); }
   verManchas();
   rotularOlvido();
 }
@@ -871,6 +889,7 @@ function aterrizar(fuerza) {
   r.orejaFondo.v += 2.4 * fuerza;
   r.orejaLado.v += (Math.random() - 0.5) * 1.6;
   soltarPolvo();
+  if (mundo && cuarto === CUARTO_PLAYA && estado !== 'transicion') pisarArena();
 }
 
 function irA(x, z) {
@@ -893,6 +912,12 @@ function pasear() {
   if (hambrienta()) {
     /* Con hambre no baila ni saluda: se sienta un rato o camina buscando comida. */
     if (azar < 0.45) { sentadaHasta = t + 5; proximoPaseo = t + 7 + Math.random() * 4; return; }
+    irA(centro() + (Math.random() * 2 - 1) * LIMITE.x, LIMITE.zMin + Math.random() * (LIMITE.zMax - LIMITE.zMin));
+    return;
+  }
+  if (somnolienta()) {
+    /* Con sueño tampoco baila: se sienta o camina despacito. */
+    if (azar < 0.6) { sentadaHasta = t + 6; proximoPaseo = t + 8 + Math.random() * 4; return; }
     irA(centro() + (Math.random() * 2 - 1) * LIMITE.x, LIMITE.zMin + Math.random() * (LIMITE.zMax - LIMITE.zMin));
     return;
   }
@@ -1099,6 +1124,18 @@ function golpear(dx, suave) {
 function reaccionar() {
   ultimoToque = t;
   if (viaje) viaje.detener = true;
+  if (dormida && estado === 'cama') {
+    /* En su cama se despierta a medias y se vuelve a dormir si la dejas. */
+    dormida = false;
+    dormirEnCamaEn = t + 4.5;
+    r.aplastar.v -= 0.8;
+    gestoPasajero('abierta', 0.9);
+    tocar(ESCALA[0], 0, 0.1);
+    decir(descanso.esDeNoche() ? 'Mmm… cinco minutitos más…' : 'Mmm… ya casi me levanto…');
+    soltarCorazon();
+    if (encargos) encargos.registrar('mimo-cama');
+    return;
+  }
   if (dormida) {
     /* Una caricia la despierta contenta. */
     dormida = false;
@@ -1375,7 +1412,12 @@ function actualizar(dt) {
   /* Desplazamiento: cambio de ambiente, en brazos, cayendo o a saltitos */
   let alto = 0;
   let camCentro = centro();
-  if (estado === 'transicion' && cambio) {
+  if (estado === 'transicion' && cambio && cambio.telon) {
+    const k = (t - cambio.inicio) / cambio.dur;
+    if (!cambio.hecho && k >= 0.5) cambiarDeLugar();
+    camCentro = centro();
+    if (k >= 1) terminarCambio();
+  } else if (estado === 'transicion' && cambio) {
     const k = Math.min(1, (t - cambio.inicio) / cambio.dur);
     const e = k * k * (3 - 2 * k);
     camCentro = cambio.desde + (cambio.hasta - cambio.desde) * e;
@@ -1443,7 +1485,7 @@ function actualizar(dt) {
     proximoRugido = t + 9 + Math.random() * 6;
     rugirPanza();
   }
-  if (hambrienta() && modo === 'casa' && (estado === 'libre' || estado === 'sentada') && t > proximoAvisoHambre) {
+  if (hambrienta() && modo === 'casa' && (estado === 'libre' || estado === 'sentada') && t > proximoAvisoHambre && !mundo.charlando()) {
     proximoAvisoHambre = t + 45;
     decir('Tengo hambre…');
   }
@@ -1464,7 +1506,8 @@ function actualizar(dt) {
   r.cabezaLado.meta = atenta ? limitar(limitar((puntero.x - enPantalla.x) * 1.5, 0.75) - r.giro.x, 0.85) : Math.sin(t * 0.5) * 0.16;
   r.cabezaAlto.meta = atenta ? limitar(-(puntero.y - enPantalla.y) * 0.8, 0.32) : 0;
   /* Si nadie la toca por un rato, se sienta y se duerme. */
-  if (modo === 'casa' && estado === 'libre' && !dormida && !viaje && t - ultimoToque > SEGUNDOS_PARA_DORMIRSE && !estaTriste() && !hambrienta() && enojo < 0.3) {
+  if (modo === 'casa' && estado === 'libre' && !dormida && !viaje && t - ultimoToque > (somnolienta() ? 16 : SEGUNDOS_PARA_DORMIRSE) && !estaTriste() && !hambrienta() && enojo < 0.3 &&
+      t >= pesasHasta && !mundo.charlando()) {
     dormida = true;
     if (encargos) encargos.registrar('siesta');
   }
@@ -1507,6 +1550,7 @@ function actualizar(dt) {
   });
 
   actualizarColumpio(dt);
+  actualizarMundo(dt);
 
   /* Pose */
   /* Dormida respira más lento y más hondo. */
@@ -1516,24 +1560,34 @@ function actualizar(dt) {
   const mareada = t < mareoHasta;
   const colgando = estado === 'cargada' || estado === 'cayendo';
   if (estado === 'columpio') sobreHamaca(raiz.position, columpio.angulo);
+  else if (estado === 'trotadora') raiz.position.y = EN_TROTADORA.y + trote.bote;
   else if (enMueble()) raiz.position.y = alturaMueble() + Math.max(0, r.salto.x);
   else if (!colgando) raiz.position.y = alto + Math.max(0, r.salto.x) + (bailando ? Math.abs(Math.sin(t * 8)) * 0.14 : 0);
   raiz.rotation.y = r.giro.x + r.vuelta.x + (t < sacudirHasta ? 0.5 * Math.sin(t * 40) : 0);   /* se sacude como perrito */
   /* En el columpio se inclina con la hamaca; al bajar vuelve derechita. */
   columpio.giroX = estado === 'columpio' ? columpio.angulo
     : Math.atan2(Math.sin(columpio.giroX), Math.cos(columpio.giroX)) * Math.exp(-dt * 10);
-  raiz.rotation.x = columpio.giroX;
+  raiz.rotation.x = columpio.giroX - 0.3 * r.acostar.x;   /* en la cama se recuesta en la almohada */
   cuerpo.scale.set(1 - a * 0.55, 1 + a, 1 - a * 0.55);
   /* Sentada: el cuerpo baja y los pies quedan estirados hacia adelante, sobre el piso. */
   const sentada = Math.max(0, Math.min(1, r.asiento.x));
-  cuerpo.rotation.set(r.ladeoX.x - 0.08 * sentada, 0, r.ladeoZ.x + (bailando ? 0.13 * Math.sin(t * 8) : 0));
-  cuerpo.position.set(r.empuje.x + (t < estremecerHasta ? 0.035 * Math.sin(t * 45) : 0), -0.16 * sentada, 0);
+  const trotando = estado === 'trotadora';
+  cuerpo.rotation.set(r.ladeoX.x - 0.08 * sentada + (trotando ? 0.16 * trote.velocidad : 0), 0, r.ladeoZ.x + (bailando ? 0.13 * Math.sin(t * 8) : 0));
+  cuerpo.position.set(r.empuje.x + (t < estremecerHasta ? 0.035 * Math.sin(t * 45) : 0) + (t < electricaHasta ? 0.05 * Math.sin(t * 70) : 0),
+    -0.16 * sentada + (t < electricaHasta ? 0.04 * Math.abs(Math.sin(t * 30)) : 0), 0);
   pies.forEach((p) => {
     p.pie.position.set((0.27 + 0.06 * sentada) * p.lado, 0.2 + 0.16 * sentada - (colgando ? 0.1 : 0), 0.14 + 0.4 * sentada);
     /* Patalea en el aire; en la silla balancea los pies. */
     p.pie.rotation.x = colgando ? 0.35 * Math.sin(t * 9 + p.lado)
       : estado === 'columpio' ? limitar(-columpio.vel * 0.3, 0.8) + 0.15 * Math.sin(t * 5 + p.lado)   /* patalea para tomar vuelo */
       : enSilla() ? 0.4 * Math.sin(t * 4 + p.lado * 1.6) : 0;
+    if (trotando) {
+      /* Corre: un pie adelante y el otro atrás, levantándolos. */
+      const zancada = Math.sin(trote.fase + (p.lado > 0 ? 0 : Math.PI)) * (0.25 + 0.75 * trote.velocidad);
+      p.pie.position.z += 0.24 * zancada;
+      p.pie.position.y += 0.16 * Math.max(0, -zancada);
+      p.pie.rotation.x = -0.7 * zancada;
+    }
   });
   const panza = t < panzaHasta ? 0.04 * Math.sin(t * 40) : 0;   /* la panza tiembla al rugir */
   tronco.scale.set(1 - 0.006 * resp + panza, 1 + 0.016 * resp, 1 + 0.012 * resp + panza);
@@ -1557,6 +1611,8 @@ function actualizar(dt) {
     if (cara === 'triste' && hambrienta() && !estaTriste()) { angulo = 0.25; alFrente = -1.05; }  /* manos en la panza */
     if (estado === 'cargada') { angulo = 2.2 + 0.15 * Math.sin(t * 8 + b.lado); alFrente = 0; }   /* brazos arriba: ¡wiii! */
     if (estado === 'columpio') { angulo = 2.6; alFrente = 0.1; }                                   /* agarrada de las cuerdas */
+    if (trotando) { angulo = 0.7; alFrente = 0.95 * Math.sin(trote.fase + (b.lado > 0 ? Math.PI : 0)) * (0.3 + 0.7 * trote.velocidad); }
+    if (t < pesasHasta) { angulo = 0.85; alFrente = -0.45 - 1.25 * Math.max(0, Math.sin((t - pesasDesde - 0.2) * 5.5)); }   /* levanta pesitas al frente */
     b.hombro.rotation.set(alFrente, 0, angulo * b.lado);
   });
   marcaEnojo.scale.setScalar(0.5 + 0.08 * Math.sin(t * 10));
@@ -1573,7 +1629,9 @@ function actualizar(dt) {
   });
 
   const abiertos = aperturaDeOjos();
-  ojos.forEach((o) => { o.scale.y = abiertos; });
+  /* Con sueño se le cierran los ojitos. */
+  const parpados = somnolienta() && estado !== 'trotadora' ? 0.55 : 1;
+  ojos.forEach((o) => { o.scale.y = abiertos * parpados; });
 
   const encuadre = ENCUADRE[modo] || ENCUADRE.casa;
   /* En el cambio de ambiente la cámara sigue de cerca el paneo; si no, se acomoda suave. */
@@ -1617,26 +1675,37 @@ document.getElementById('btn-olvido').addEventListener('click', pasarUnDia);
 
 /* ---------- Cambio de ambiente ---------- */
 
-/* Solo se dibujan los ambientes entre 'desde' y 'hasta': el actual y, durante el paneo, los que cruza. */
+/* Solo se dibujan los ambientes que quedan entre 'desde' y 'hasta': el actual y, durante el paneo, los que cruza. */
 function mostrarCuartos(desde, hasta) {
-  const a = Math.min(desde, hasta), b = Math.max(desde, hasta);
-  gruposCuarto.forEach((g, i) => { g.visible = i >= a && i <= b; });
+  const a = Math.min(CUARTOS[desde].x, CUARTOS[hasta].x), b = Math.max(CUARTOS[desde].x, CUARTOS[hasta].x);
+  gruposCuarto.forEach((g, i) => { g.visible = CUARTOS[i].x >= a && CUARTOS[i].x <= b; });
 }
+const enCasa = () => CUARTOS[cuarto].lugar === 'casa';
 
+/* Dentro de la casa la cámara se desliza y ella va saltando. A la playa y al gimnasio
+   (y de vuelta) se va con un telón: se cierra, cambia el lugar y se abre. */
 function irAlCuarto(indice) {
-  if (modo !== 'casa' || !responde()) return false;
-  indice = Math.max(0, Math.min(CUARTOS.length - 1, indice));
+  if (modo !== 'casa' || !responde() || fin.activo) return false;
+  indice = Math.max(0, Math.min(CUARTOS.length - 1, indice | 0));
   if (indice === cuarto) return false;
-  const dir = Math.sign(indice - cuarto);
-  viaje = null; dormida = false; sentadaHasta = 0; baileHasta = 0;
+  viaje = null; dormida = false; sentadaHasta = 0; baileHasta = 0; pesasHasta = 0;
   puntero.abajo = false;
   if (cocina) cocina.cerrarRefri(false);
   if (tienda) tienda.cerrar(false);
   cortarBano();
   if (patio) patio.cortar();
+  if (mundo) mundo.cortar();
+  if (CUARTOS[indice].lugar !== 'casa' || !enCasa()) {
+    cambio = { telon: true, destino: indice, inicio: t, dur: 0.9, hecho: false };
+    marco.classList.add('telon');
+    cambiarEstado('transicion');
+    return true;
+  }
+  const dir = Math.sign(CUARTOS[indice].x - CUARTOS[cuarto].x);
+  const pasos = Math.abs(ORDEN_CASA.indexOf(indice) - ORDEN_CASA.indexOf(cuarto));
   cambio = {
     desde: CUARTOS[cuarto].x, hasta: CUARTOS[indice].x, dir,
-    inicio: t, dur: 0.55 + 0.25 * Math.abs(indice - cuarto),
+    inicio: t, dur: 0.55 + 0.25 * pasos,
     xRel0: raiz.position.x - CUARTOS[cuarto].x, z0: raiz.position.z, hecho: 0
   };
   cambio.saltos = Math.max(2, Math.round(cambio.dur / 0.3));
@@ -1650,12 +1719,27 @@ function irAlCuarto(indice) {
   return true;
 }
 
+/* A mitad del telón, con la pantalla tapada, aparece en el lugar nuevo. */
+function cambiarDeLugar() {
+  cambio.hecho = true;
+  cuarto = cambio.destino;
+  mostrarCuartos(cuarto, cuarto);
+  raiz.position.set(centro() - 1.2, 0, 0.4);
+  r.giro.meta = r.giro.x = Math.round(r.giro.x / (Math.PI * 2)) * Math.PI * 2;
+  encuadrarYa();
+  marcarBarra();
+  marco.classList.remove('telon');
+}
+
 function terminarCambio() {
-  if (cambio) {
+  if (cambio && cambio.telon) {
+    if (!cambio.hecho) cambiarDeLugar();
+  } else if (cambio) {
     raiz.position.x = CUARTOS[cuarto].x - cambio.dir * 1.6;
     raiz.position.z = 0.4;
   }
   cambio = null;
+  marco.classList.remove('telon');
   cambiarEstado('libre');
   mostrarCuartos(cuarto, cuarto);
   if (encargos) encargos.registrar('cuarto', { cuarto });
@@ -1665,18 +1749,41 @@ function terminarCambio() {
   proximoPaseo = t + 4;
 }
 
-const botonesCuarto = Array.from(document.querySelectorAll('#ambientes .amb'));
+/* La barra de abajo tiene dos páginas: los ambientes de la casa y los lugares para pasear. */
+const botonesCuarto = Array.from(document.querySelectorAll('#ambientes .amb[data-cuarto]'));
 const flechaAnterior = document.getElementById('amb-anterior');
 const flechaSiguiente = document.getElementById('amb-siguiente');
+let paginaMundo = false;
 function marcarBarra() {
+  const i = ORDEN_CASA.indexOf(cuarto);
   botonesCuarto.forEach((b) => b.classList.toggle('activo', +b.dataset.cuarto === cuarto));
-  flechaAnterior.disabled = cuarto === 0;
-  flechaSiguiente.disabled = cuarto === CUARTOS.length - 1;
+  if (botonCasa) botonCasa.classList.toggle('activo', enCasa());
+  flechaAnterior.disabled = i <= 0;
+  flechaSiguiente.disabled = i < 0 || i === ORDEN_CASA.length - 1;
+  marco.classList.toggle('afuera', !enCasa());
+  marco.classList.toggle('barra-mundo', !enCasa() || paginaMundo);
 }
 function sonidoDeCambio() { tocar(1318.5, 0, 0.1); tocar(1760, 0.06, 0.09); }
-botonesCuarto.forEach((b) => b.addEventListener('click', () => { if (irAlCuarto(+b.dataset.cuarto)) sonidoDeCambio(); }));
-flechaAnterior.addEventListener('click', () => { if (irAlCuarto(cuarto - 1)) sonidoDeCambio(); });
-flechaSiguiente.addEventListener('click', () => { if (irAlCuarto(cuarto + 1)) sonidoDeCambio(); });
+botonesCuarto.forEach((b) => b.addEventListener('click', () => {
+  paginaMundo = false;
+  if (irAlCuarto(+b.dataset.cuarto)) sonidoDeCambio();
+  else marcarBarra();
+}));
+function vecino(paso) {
+  const i = ORDEN_CASA.indexOf(cuarto);
+  return i < 0 ? -1 : ORDEN_CASA[i + paso] === undefined ? -1 : ORDEN_CASA[i + paso];
+}
+flechaAnterior.addEventListener('click', () => { const v = vecino(-1); if (v >= 0 && irAlCuarto(v)) sonidoDeCambio(); });
+flechaSiguiente.addEventListener('click', () => { const v = vecino(1); if (v >= 0 && irAlCuarto(v)) sonidoDeCambio(); });
+/* "Pasear" muestra los lugares; "Casa" vuelve a la casa (o solo a su página, si ya está en casa). */
+const botonPasear = document.getElementById('btn-pasear');
+if (botonPasear) botonPasear.addEventListener('click', () => { paginaMundo = true; marcarBarra(); sonidoDeCambio(); });
+const botonCasa = document.getElementById('btn-volver-casa');
+if (botonCasa) botonCasa.addEventListener('click', () => {
+  paginaMundo = false;
+  if (!enCasa()) { if (irAlCuarto(0)) sonidoDeCambio(); }
+  else { marcarBarra(); sonidoDeCambio(); }
+});
 mostrarCuartos(0, 0);
 marcarBarra();
 
@@ -1735,6 +1842,11 @@ function dejarCaer() {
   } else if (cuarto === CUARTO_BANO && cercaDe('banera', IMAN_BANERA)) {
     /* Soltada sobre la bañera: cae al agua y se queda sentadita. */
     caida.x1 = EN_BANERA.x; caida.z1 = EN_BANERA.z; caida.y1 = EN_BANERA.y; caida.alTerminar = 'banera';
+  } else if (cuarto === CUARTO_DORMITORIO && cercaDe('cama', 0.15)) {
+    /* Soltada sobre la cama: se acomoda en la almohada. */
+    caida.x1 = EN_CAMA.x; caida.z1 = EN_CAMA.z; caida.y1 = EN_CAMA.y; caida.alTerminar = 'cama';
+  } else if (cuarto === CUARTO_GIMNASIO && cercaDe('trotadora', 0.15)) {
+    caida.x1 = EN_TROTADORA.x; caida.z1 = EN_TROTADORA.z; caida.y1 = EN_TROTADORA.y; caida.alTerminar = 'trotadora';
   } else if (cuarto === CUARTO_PATIO && cercaDe('columpio', IMAN_COLUMPIO)) {
     /* Soltada cerca del columpio: la hamaca se frena y ella se sienta. */
     const destino = sobreHamaca(new THREE.Vector3(), 0);
@@ -1760,6 +1872,8 @@ function aterrizarCaida() {
   tocar(caida.alTerminar === 'libre' ? 392 : 523.25, 0, 0.1);
   if (caida.alTerminar === 'banera') entrarAlBano();
   if (caida.alTerminar === 'columpio') entrarAlColumpio();
+  if (caida.alTerminar === 'cama') entrarACama();
+  if (caida.alTerminar === 'trotadora') entrarATrotadora();
   if (caida.alTerminar === 'libre' && altura > 2.2) { mareoHasta = t + 1.6; gestoPasajero('sorpresa', 1.6); }   /* de muy alto queda mareada */
   if (caida.alTerminar === 'sentada') mostrarFeliz(0.8);
   r.giro.meta = Math.round(r.giro.x / (Math.PI * 2)) * Math.PI * 2;
@@ -1799,7 +1913,13 @@ function bajarDeMueble(x, z, despues) {
     caida.z1 = LIMITE.zMin;
     caida.arco = 1.7;   /* salta por encima del borde */
     caida.dur = 0.6;
-  } else if (estado === 'columpio') {
+  } else if (estado === 'cama') {
+    /* Baja por el costado derecho de la cama. */
+    caida.x1 = Math.max(cx - LIMITE.x, Math.min(cx + LIMITE.x, EN_CAMA.x + 2.5));
+    caida.z1 = LIMITE.zMin + 0.5;
+    caida.arco = 1.0;
+    caida.dur = 0.6;
+  } else if (estado === 'columpio' || estado === 'trotadora') {
     caida.x1 = Math.max(cx - LIMITE.x, Math.min(cx + LIMITE.x, caida.x0));
     caida.z1 = LIMITE.zMin + 0.3;
     caida.arco = 0.9;   /* salta de la hamaca hacia adelante */
@@ -1845,10 +1965,14 @@ function bocaEnPantalla() {
 /* Devuelve 'come', 'llena' (no tiene hambre y no la gasta) o 'no' (está ocupada). */
 function comer(datosComida, crearModelo) {
   if (!puedeComer()) return 'no';
-  if (cocina && cocina.hambre() < 0.08) { negar('¡Estoy llena!'); return 'llena'; }
+  const conSed = !!datosComida.bebida && descanso.sed();
+  const esCafe = datosComida.reaccion === 'electrica';
+  if (esCafe && t < electricaHasta + 4) { negar('¡Todavía estoy eléctrica!'); return 'llena'; }
+  if (cocina && cocina.hambre() < 0.08 && !conSed && !esCafe) { negar('¡Estoy llena!'); return 'llena'; }
   comida.enSilla = estado === 'sentada';
   comida.reaccion = datosComida.reaccion;
   comida.frase = datosComida.frase || '';
+  if (conSed) { descanso.fijarSed(false); sedEn = 0; comida.frase = '¡Ahhh, qué rico! Ya no tengo sed'; if (encargos) encargos.registrar('beber'); }
   comida.inicio = t;
   comida.mordidas = 0;
   comida.reaccionado = false;
@@ -1895,6 +2019,8 @@ function reaccionarAComida() {
     for (let i = 0; i < 4; i++) soltarCorazon((i - 1.5) * 0.5);
     [1046.5, 1318.5, 1568, 2093].forEach((f, i) => tocar(f, i * 0.09, 0.12));
     decir('¡Mi favorito!');
+  } else if (comida.reaccion === 'electrica') {
+    ponerseElectrica();
   } else if (comida.reaccion === 'agria') {
     gestoPasajero('agria', 1.4);
     estremecerHasta = t + 1.1;
@@ -2008,6 +2134,12 @@ function puntoDeObjeto(nombre) {
   if (nombre === 'refri') v = cuartos.refri.localToWorld(new THREE.Vector3(0.3, 1.6, 0.95));
   else if (nombre === 'banera') v = EN_BANERA.clone().add(new THREE.Vector3(0, 1.5, 0.6));
   else if (nombre === 'cabeza') v = cabeza.localToWorld(new THREE.Vector3(0, CAPUCHA.y + 0.1, 0.6));
+  else if (nombre === 'cama') v = EN_CAMA.clone().add(new THREE.Vector3(0, 0.9, 0.4));
+  else if (nombre === 'trotadora') v = EN_TROTADORA.clone().add(new THREE.Vector3(0, 1.3, 0));
+  else if (nombre === 'pesas') v = cuartos.pesas.localToWorld(new THREE.Vector3(0, 0.4, 0.2));
+  else if (nombre === 'bebedero') v = cuartos.bebedero.localToWorld(new THREE.Vector3(0, 1.4, 0.5));
+  else if (nombre === 'kitty') return mundo.puntoKitty();
+  else if (nombre.startsWith('concha')) return mundo.puntoConcha(+nombre.slice(6));
   else if (nombre === 'columpio') v = sobreHamaca(new THREE.Vector3(), 0).add(new THREE.Vector3(0, 0.6, 0));
   else if (nombre === 'cantero') return patio.puntoCantero();
   else if (nombre === 'florero') v = patio.tocables.florero.localToWorld(new THREE.Vector3(0, 1.45, 0.2));
@@ -2021,9 +2153,10 @@ function puntoDeObjeto(nombre) {
 
 /* ---------- Barras de necesidades ---------- */
 
-const medidores = ['comida', 'limpieza', 'animo'].map((id) => document.getElementById('med-' + id));
+const medidores = ['comida', 'limpieza', 'animo', 'energia'].map((id) => document.getElementById('med-' + id));
 function pintarNecesidades() {
-  const valores = [cocina ? 1 - cocina.hambre() : 1, 1 - suciedad, 1 - Math.max(pena, enojo * 0.8)];
+  const valores = [cocina ? 1 - cocina.hambre() : 1, 1 - suciedad, 1 - Math.max(pena, enojo * 0.8), descanso ? descanso.energia() : 1];
+  if (descanso) descanso.fijarSuciedad(suciedad);
   medidores.forEach((el, i) => {
     if (!el) return;
     const v = Math.max(0, Math.min(1, valores[i]));
@@ -2686,6 +2819,522 @@ function actualizarPatio(dt) {
   }
 }
 
+/* ---------- Versión 1.1: sueño y cama, gimnasio, playa, sed y frases ---------- */
+
+descanso = crearDescanso({ silencioso: () => silencio });
+/* La suciedad se guarda: si estaba sucia al cerrar el juego, sigue sucia al volver. */
+suciedad = descanso.suciedad();
+if (suciedad >= 0.4) pena = suciedad >= 1 ? 1 : Math.min(0.7, suciedad);   /* sucia de varios días: sigue triste */
+verManchas();
+
+const trote = { inicio: 0, velocidad: 0, bote: 0, fase: 0, completa: false, avisado: false };
+let dormirEnCamaEn = 0, amanecer = null, saludoPendiente = false, saludoTardioEn = 0, conservarCama = false;
+let electricaHasta = 0, pesasHasta = 0, pesasDesde = 0, proximoBostezo = 25, proximoAvisoSueno = 0, proximoAvisoSed = 0, sedEn = 0;
+let proximoComentario = 50, ultimoComentario = '', fraseEn = 0, cuartoOscuro = false, proximaVentana = 0, proximoSudor = 0;
+const chipSed = document.getElementById('chip-sed');
+const medidorEnergia = document.getElementById('med-energia');
+const hoyNumero = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000); };
+
+/* Ruido filtrado cortito: pasos en la arena, en la trotadora, tragos de agua. */
+function soplido(frecuencia, duracion, volumen, tipo) {
+  const ctx = contextoDeAudio();
+  if (!ctx) return;
+  if (!ruidoBlanco) {
+    ruidoBlanco = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const datos = ruidoBlanco.getChannelData(0);
+    for (let i = 0; i < datos.length; i++) datos[i] = Math.random() * 2 - 1;
+  }
+  const fuente = ctx.createBufferSource();
+  fuente.buffer = ruidoBlanco;
+  const filtro = ctx.createBiquadFilter();
+  filtro.type = tipo || 'lowpass';
+  filtro.frequency.value = frecuencia;
+  const g = ctx.createGain(), t0 = ctx.currentTime;
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(volumen, t0 + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + duracion);
+  fuente.connect(filtro); filtro.connect(g); g.connect(busEfectos);
+  fuente.start(t0, Math.random() * 0.5);
+  fuente.stop(t0 + duracion + 0.05);
+}
+
+/* ----- Muebles nuevos: se sube soltándola cerca o tocando el mueble ----- */
+
+function saltarA(destino, final) {
+  caida.h0 = raiz.position.y; caida.x0 = raiz.position.x; caida.z0 = raiz.position.z;
+  caida.x1 = destino.x; caida.y1 = destino.y; caida.z1 = destino.z;
+  caida.arco = 1.1; caida.dur = 0.55;
+  caida.alTerminar = final; caida.luego = null; caida.despues = null;
+  caida.inicio = t;
+  r.giro.meta = Math.round(r.giro.x / (Math.PI * 2)) * Math.PI * 2;
+  r.aplastar.v -= 1.2;
+  cambiarEstado('cayendo');
+}
+/* Va saltando hasta el mueble y se sube sola. */
+function irAMueble(destino, final, cuartoDelMueble) {
+  if (estado !== 'libre' || modo !== 'casa' || cuarto !== cuartoDelMueble || fin.activo) return false;
+  const subir = () => { if (estado === 'libre' && modo === 'casa' && cuarto === cuartoDelMueble) saltarA(destino, final); };
+  irA(Math.max(centro() - LIMITE.x, Math.min(centro() + LIMITE.x, destino.x)), LIMITE.zMin);
+  ultimoToque = t;
+  if (viaje) viaje.alLlegar = subir;
+  else subir();
+  return true;
+}
+
+/* ----- Cama ----- */
+
+function bostezar() {
+  gestoPasajero('abierta', 1.1);
+  r.cabezaAlto.v -= 1.2;
+  r.aplastar.v += 0.7;
+  tocar(523.25, 0, 0.07); tocar(392, 0.22, 0.07); tocar(329.63, 0.5, 0.06);
+  chispa(texturaZ, raiz.position.x + 0.9, raiz.position.y + 3.0, raiz.position.z + 1, 0.2, 0.5, 1.4, 0.34, 0);
+}
+
+function entrarACama() {
+  descanso.acostar();
+  dormirEnCamaEn = t + 2.0;
+  amanecer = null;
+  dormida = false;
+  bostezar();
+  decir(descanso.esDeNoche() ? 'Buenas noches… hasta mañana' : 'Una siestita y vuelvo…');
+}
+
+/* Se llama sola cada vez que deja la cama, por la razón que sea. */
+function alSalirDeCama() {
+  cuartos.bultoManta.visible = false;
+  amanecer = null;
+  if (conservarCama) return;   /* solo se fue al título: sigue durmiendo */
+  descanso.levantar();
+  dormida = false;
+  if (saludoPendiente) { saludoPendiente = false; saludoTardioEn = t + 1.6; }
+}
+
+function encuadrarYa() {
+  const e = ENCUADRE[modo] || ENCUADRE.casa;
+  camBase.copy(e.pos); camBase.x += centro();
+  miraBase.copy(e.mira); miraBase.x += centro();
+}
+
+/* La pone directamente en su cama (al abrir el juego si quedó acostada). */
+function ponerEnCama(yaDormida) {
+  viaje = null; cambio = null;
+  cuarto = CUARTO_DORMITORIO;
+  mostrarCuartos(cuarto, cuarto);
+  marcarBarra();
+  raiz.position.copy(EN_CAMA);
+  estado = 'cama'; estadoDesde = t;
+  dormida = yaDormida;
+  dormirEnCamaEn = yaDormida ? 0 : Infinity;
+  r.giro.meta = r.giro.x = Math.round(r.giro.x / (Math.PI * 2)) * Math.PI * 2;
+  r.asiento.x = 1; r.acostar.x = 1;
+  encuadrarYa();
+}
+
+/* Al entrar a la casa: si quedó acostada, sigue en su cama o amanece según la hora. */
+function alEntrarACasa() {
+  const como = descanso.alAbrir();
+  if (como === 'duerme') { ponerEnCama(true); saludoPendiente = true; }
+  else if (como === 'descansada' || como === 'despierta') {
+    ponerEnCama(false);
+    saludoPendiente = true;
+    amanecer = { en: t + 1.8, premio: como === 'descansada', bajar: 0 };
+  }
+  if (avisos) avisos.alEntrar();
+}
+
+function actualizarDescanso(dt) {
+  const enCama = estado === 'cama';
+  r.acostar.meta = enCama ? 1 : 0;
+  cuartos.bultoManta.visible = enCama;
+  descanso.actualizar(dt, enCama && dormida);
+  if (enCama) {
+    if (!dormida && t > dormirEnCamaEn) {
+      dormida = true;
+      dormirEnCamaEn = Infinity;
+      if (encargos) { encargos.registrar('dormir'); encargos.registrar('siesta'); }
+    }
+    /* De día la siesta termina sola. */
+    if (dormida && !amanecer && descanso.siestaTerminada()) amanecer = { en: t, premio: false, siesta: true, bajar: 0 };
+    if (amanecer && !amanecer.bajar && t >= amanecer.en) {
+      dormida = false;
+      dormirEnCamaEn = Infinity;
+      mostrarFeliz(2);
+      r.salto.v += 4; r.orejaFondo.v += 2;
+      [0, 2, 4, 7].forEach((grado, i) => tocar(ESCALA[grado], i * 0.1, 0.13));
+      decir(amanecer.siesta ? '¡Qué rica siesta!' : '¡Buenos días! Dormí riquísimo');
+      if (amanecer.premio) {
+        enojo = 0;
+        if (suciedad === 0) pena = 0;
+        for (let i = 0; i < 4; i++) soltarCorazon((i - 1.5) * 0.5);
+        if (tienda) tienda.ganar('descanso', 5, cabezaEnPantallaCliente());
+      }
+      amanecer.bajar = t + 1.8;
+    }
+    if (amanecer && amanecer.bajar && t >= amanecer.bajar) { amanecer = null; bajarDeMueble(); }
+  } else if (dormida) {
+    descanso.descansarEnElPiso(dt);
+  }
+
+  /* El cuarto se oscurece cuando duerme en su cama. */
+  const oscuro = estado === 'cama' && dormida && modo === 'casa';
+  if (oscuro !== cuartoOscuro) { cuartoOscuro = oscuro; marco.classList.toggle('durmiendo', oscuro); }
+  /* La ventana del cuarto sigue la hora: de día cielo celeste, al atardecer naranja, de noche luna. */
+  if (t > proximaVentana) {
+    proximaVentana = t + 2;
+    const noche = descanso.esDeNoche(), h = descanso.hora();
+    cuartos.cieloVentana.color.set(noche ? 0x2b3a6b : h >= 18 ? 0xffc9a8 : 0xbfe6ff);
+    cuartos.luna.visible = cuartos.sombraLuna.visible = noche;
+    cuartos.estrellasVentana.forEach((e) => { e.visible = noche; });
+    cuartos.nubeVentana.visible = !noche;
+    cuartos.luzLampara.visible = noche || oscuro;
+  }
+
+  /* Con sueño bosteza y pide su camita. */
+  const tranquila = modo === 'casa' && !fin.activo && (estado === 'libre' || estado === 'sentada') && !mundo.charlando();
+  if (tranquila && somnolienta() && t > proximoBostezo) {
+    proximoBostezo = t + 20 + Math.random() * 10;
+    bostezar();
+    if (t > proximoAvisoSueno) {
+      proximoAvisoSueno = t + 50;
+      decir(FRASES_DE_SUENO[Math.floor(Math.random() * FRASES_DE_SUENO.length)]);
+    }
+  }
+  /* La sed llega un ratito después del ejercicio y se va al tomar algo. */
+  if (sedEn && t > sedEn) { sedEn = 0; descanso.fijarSed(true); proximoAvisoSed = 0; }
+  if (tranquila && descanso.sed() && t > proximoAvisoSed) {
+    proximoAvisoSed = t + 35;
+    gestoPasajero('abierta', 0.8);
+    decir('¡Tengo sed!');
+  }
+  if (saludoTardioEn && t > saludoTardioEn && estado === 'libre') { saludoTardioEn = 0; saludar(); }
+}
+
+/* ----- Gimnasio: trotadora, pesitas y bebedero ----- */
+
+function entrarATrotadora() {
+  Object.assign(trote, { inicio: t, velocidad: 0, fase: 0, completa: false, avisado: false });
+  /* Mira hacia el tablero, de tres cuartos. */
+  r.giro.meta = Math.round(r.giro.x / (Math.PI * 2)) * Math.PI * 2 + 1.05;
+  mostrarFeliz(1.4);
+  decir('¡A correr!');
+}
+
+const SEGUNDOS_TROTANDO = 8, SEGUNDOS_CANSADA = 2.8;
+function actualizarTrote(dt) {
+  if (estado !== 'trotadora') {
+    trote.velocidad = Math.max(0, trote.velocidad - dt * 2);
+    trote.bote = 0;
+    return;
+  }
+  const e = t - trote.inicio, cansada = e >= SEGUNDOS_TROTANDO;
+  trote.velocidad += ((cansada ? 0.3 : 1) - trote.velocidad) * (1 - Math.exp(-dt * 2.2));
+  const antes = Math.floor(trote.fase / Math.PI);
+  trote.fase += dt * (7 + 8 * trote.velocidad);
+  if (Math.floor(trote.fase / Math.PI) !== antes) soplido(500, 0.07, 0.035);   /* cada pisada */
+  trote.bote = Math.abs(Math.sin(trote.fase)) * 0.13 * trote.velocidad;
+  r.orejaFondo.meta = 0.75 * trote.velocidad;
+  if (!cansada) {
+    if (e > 1.4) gestoPasajero(e > 5 ? 'abierta' : 'neutral', 0.2);
+  } else {
+    gestoPasajero('abierta', 0.2);
+    if (!trote.avisado) { trote.avisado = true; decir('Uf, uf… ya no puedo más…'); }
+  }
+  /* Gotitas de sudor cuando ya viene cansada. */
+  if (e > 5 && t > proximoSudor) {
+    proximoSudor = t + (cansada ? 0.22 : 0.5);
+    chispa(texturaLagrima, raiz.position.x + (Math.random() - 0.5) * 1.6, raiz.position.y + 2.6 + Math.random() * 0.5, raiz.position.z + 0.9,
+      (Math.random() - 0.5) * 1.5, 1.2, 0.6, 0.2, 9);
+  }
+  if (e >= SEGUNDOS_TROTANDO + SEGUNDOS_CANSADA) {
+    trote.completa = true;
+    bajarDeMueble(undefined, undefined, despuesDeTrotar);
+  }
+}
+
+function despuesDeTrotar() {
+  gestoPasajero('abierta', 1.2);
+  decir('¡Uf! ¡Corrí un montón!');
+  descanso.cansar(0.28);
+  sedEn = t + 3.2;
+  if (tienda) tienda.ganar('ejercicio', 3, cabezaEnPantallaCliente());
+  if (encargos) encargos.registrar('trotar');
+}
+
+/* Las pesitas que lleva en las manos mientras las levanta (las del estante se esconden). */
+const pesitasEnMano = brazos.map((b) => {
+  const g = new THREE.Group();
+  const barra = parte(new THREE.CylinderGeometry(0.035, 0.035, 0.44, 12), pintura(0xd9dde3), 0.012);
+  barra.rotation.z = Math.PI / 2;
+  g.add(barra);
+  [-0.2, 0.2].forEach((dx) => {
+    const disco = parte(new THREE.CylinderGeometry(0.15, 0.15, 0.11, 18), pintura(b.lado < 0 ? 0xff86b6 : 0x7ed6b4), 0.016);
+    disco.rotation.z = Math.PI / 2;
+    disco.position.x = dx;
+    g.add(disco);
+  });
+  g.position.set(0, -0.62, 0.1);
+  g.visible = false;
+  b.hombro.add(g);
+  return g;
+});
+
+/* Tocar las pesitas: hace tres levantadas. */
+function levantarPesas() {
+  if (estado !== 'libre' || modo !== 'casa' || t < pesasHasta) return false;
+  if (estaTriste()) { ultimoToque = t; decir('Ahora no tengo ganas…'); return true; }
+  viaje = null; dormida = false; sentadaHasta = 0; baileHasta = 0;
+  pesasDesde = t;
+  pesasHasta = t + 3.4;
+  r.giro.meta = Math.round(r.giro.x / (Math.PI * 2)) * Math.PI * 2;   /* de frente */
+  ultimoToque = t;
+  decir('¡Uno… dos… tres!');
+  [0, 1, 2].forEach((i) => tocar(ESCALA[i * 2], 0.25 + i * 1.14, 0.12));
+  return true;
+}
+function terminarPesas() {
+  pesasHasta = 0;
+  mostrarFeliz(1.2);
+  r.salto.v += 4;
+  descanso.cansar(0.06);
+  if (tienda) tienda.ganar('ejercicio', 1, cabezaEnPantallaCliente());
+  if (encargos) encargos.registrar('pesas');
+}
+
+/* Tocar el bebedero: si tiene sed, toma agua. */
+function tomarDelBebedero() {
+  if (modo !== 'casa' || (estado !== 'libre' && !acomodada())) return false;
+  ultimoToque = t;
+  if (!descanso.sed()) { decir('Ahora no tengo sed'); return true; }
+  descanso.fijarSed(false);
+  sedEn = 0;
+  [0, 0.22, 0.44].forEach((espera) => tocar(440, espera, 0.09));
+  soplido(900, 0.5, 0.05, 'bandpass');
+  mostrarFeliz(1.4);
+  soltarCorazon();
+  decir('¡Glu, glu! ¡Qué fresquita!');
+  if (encargos) encargos.registrar('beber');
+  return true;
+}
+
+/* ----- Café: se pone eléctrica un ratito ----- */
+
+function ponerseElectrica() {
+  electricaHasta = t + 3.2;
+  gestoPasajero('estrellas', 3.2);
+  estremecerHasta = t + 3.2;
+  [0, 1, 2, 3, 4, 5, 6, 7].forEach((i) => tocar(ESCALA[i], i * 0.07, 0.1));
+  descanso.cansar(-0.35);
+  decir('¡¡Tengo muuucha energía!!');
+}
+
+/* ----- Playa: huellas y sonido del mar ----- */
+
+function pisarArena() {
+  mundo.pisarArena(raiz.position.x, raiz.position.z, r.giro.x);
+  soplido(1400, 0.16, 0.05);
+  if (encargos && estado === 'libre') encargos.registrar('paso-arena');
+}
+
+/* Olas (ruido que sube y baja) y una música tropical suave mientras está en la playa. */
+const ambiente = { activo: false, fuente: null, ganancia: null, lfo: null, proxima: 0, paso: 0 };
+const ACORDES_PLAYA = [
+  { bajo: 261.63, notas: [523.25, 659.25, 783.99, 1046.5] },
+  { bajo: 349.23, notas: [698.46, 880.0, 1046.5, 1396.9] },
+  { bajo: 392.0, notas: [783.99, 987.77, 1174.66, 1568.0] },
+  { bajo: 261.63, notas: [523.25, 659.25, 783.99, 1046.5] }
+];
+/* Ritmo de calipso (3 + 3 + 2): qué nota del acorde suena en cada corchea; -1 es silencio. */
+const PATRON_PLAYA = [0, -1, 2, 1, -1, 3, 2, 1];
+const CORCHEA_PLAYA = 0.3;
+
+function empezarAmbientePlaya() {
+  const ctx = contextoDeAudio();
+  if (!ctx || ctx.state !== 'running') return;
+  const largo = ctx.sampleRate * 2;
+  const tapete = ctx.createBuffer(1, largo, ctx.sampleRate);
+  const datos = tapete.getChannelData(0);
+  for (let i = 0; i < largo; i++) datos[i] = Math.random() * 2 - 1;
+  const fuente = ctx.createBufferSource();
+  fuente.buffer = tapete;
+  fuente.loop = true;
+  const filtro = ctx.createBiquadFilter();
+  filtro.type = 'lowpass';
+  filtro.frequency.value = 650;
+  const ganancia = ctx.createGain();
+  ganancia.gain.value = 0.0001;
+  ganancia.gain.exponentialRampToValueAtTime(0.09, ctx.currentTime + 1.2);
+  /* La ola: un vaivén lento del volumen. */
+  const lfo = ctx.createOscillator(), profundidad = ctx.createGain();
+  lfo.frequency.value = 0.14;
+  profundidad.gain.value = 0.06;
+  lfo.connect(profundidad); profundidad.connect(ganancia.gain);
+  fuente.connect(filtro); filtro.connect(ganancia); ganancia.connect(busMusica);
+  fuente.start(); lfo.start();
+  Object.assign(ambiente, { activo: true, fuente, ganancia, lfo, proxima: ctx.currentTime + 0.4, paso: 0 });
+}
+function terminarAmbientePlaya() {
+  if (!ambiente.activo) return;
+  ambiente.activo = false;
+  const { fuente, ganancia, lfo } = ambiente;
+  try {
+    const t0 = audio.currentTime;
+    ganancia.gain.cancelScheduledValues(t0);
+    ganancia.gain.setTargetAtTime(0.0001, t0, 0.15);
+    fuente.stop(t0 + 0.8); lfo.stop(t0 + 0.8);
+  } catch (err) { /* ya estaba detenido */ }
+  ambiente.fuente = ambiente.ganancia = ambiente.lfo = null;
+}
+function actualizarAmbiente() {
+  const quiere = modo === 'casa' && cuarto === CUARTO_PLAYA && estado !== 'transicion' && !silencio;
+  if (quiere && !ambiente.activo) empezarAmbientePlaya();
+  else if (!quiere && ambiente.activo) terminarAmbientePlaya();
+  if (!ambiente.activo || !audio) return;
+  /* Programa las notas un poquito por adelantado, con el reloj del audio. */
+  if (ambiente.proxima < audio.currentTime - 0.5) ambiente.proxima = audio.currentTime + 0.1;
+  while (ambiente.proxima < audio.currentTime + 0.35) {
+    const acorde = ACORDES_PLAYA[Math.floor(ambiente.paso / 8) % ACORDES_PLAYA.length], i = ambiente.paso % 8;
+    const nota = PATRON_PLAYA[i];
+    if (nota >= 0) campanita(audio, busMusica, acorde.notas[nota], ambiente.proxima, 0.055, 0.55);
+    if (i === 0 || i === 5) campanita(audio, busMusica, acorde.bajo, ambiente.proxima, 0.06, 0.7);
+    ambiente.proxima += CORCHEA_PLAYA;
+    ambiente.paso++;
+  }
+}
+/* Con el juego en segundo plano, nada debe seguir sonando. */
+document.addEventListener('visibilitychange', () => {
+  if (!audio) return;
+  if (document.hidden) { terminarAmbientePlaya(); const p = audio.suspend(); if (p && p.catch) p.catch(() => {}); }
+  else { const p = audio.resume(); if (p && p.catch) p.catch(() => {}); }
+});
+/* Al volver al juego (por ejemplo, a la mañana siguiente) revisa si ya amaneció. */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || modo !== 'casa' || estado !== 'cama' || amanecer) return;
+  const como = descanso.alAbrir();
+  if (como === 'descansada' || como === 'despierta') {
+    dormida = false; dormirEnCamaEn = Infinity;
+    amanecer = { en: t + 1.2, premio: como === 'descansada', bajar: 0 };
+  }
+  if (avisos) avisos.alEntrar();
+});
+
+/* ----- Frase del día y comentarios ----- */
+
+function actualizarCharla() {
+  if (modo !== 'casa' || silencio || fin.activo) return;
+  if (fraseEn && t > fraseEn) {
+    fraseEn = 0;
+    let dicho = null;
+    try { dicho = JSON.parse(localStorage.getItem('nella-frase-dia') || 'null'); } catch (err) { dicho = null; }
+    if (dicho !== hoyNumero() && estado !== 'cama') {
+      try { localStorage.setItem('nella-frase-dia', JSON.stringify(hoyNumero())); } catch (err) { /* sin almacenamiento */ }
+      /* 17 no divide a la cantidad de frases: recorre todas antes de repetir. */
+      decir(FRASES_DEL_DIA[(hoyNumero() * 17 + 5) % FRASES_DEL_DIA.length]);
+      mostrarFeliz(1.6);
+      proximoComentario = t + 45;
+    }
+  }
+  const libreParaHablar = (estado === 'libre' || estado === 'sentada') && !dormida && !viaje && !estaTriste() && !hambrienta() &&
+    !somnolienta() && !descanso.sed() && enojo < 0.3 && !mundo.charlando() && t - ultimoToque > 5 && !puntero.abajo;
+  if (t > proximoComentario) {
+    proximoComentario = t + 55 + Math.random() * 40;
+    if (!libreParaHablar) return;
+    const lista = COMENTARIOS[CUARTOS[cuarto].id] || COMENTARIOS.sala;
+    let frase = lista[Math.floor(Math.random() * lista.length)];
+    if (frase === ultimoComentario) frase = lista[(lista.indexOf(frase) + 1) % lista.length];
+    ultimoComentario = frase;
+    decir(frase);
+  }
+}
+
+/* ----- El mundo de afuera (mundo.js) y los recordatorios (avisos.js) ----- */
+
+mundo = crearMundo({
+  pintura, parte, elipsoide, marco, lienzo, camara, prepararProyeccion,
+  playa: cuartos.playa, olas: cuartos.olas, texturaCinta: cuartos.texturaCinta,
+  tocar, decir, chispa, texturaBrillo,
+  feliz: mostrarFeliz,
+  ganar: (origen, n, desde) => (tienda ? tienda.ganar(origen, n, desde) : 0),
+  avisar: (evento) => { if (encargos) encargos.registrar(evento); },
+  silencioso: () => silencio
+});
+avisos = crearAvisos({ decir, silencioso: () => silencio });
+
+registrarTocable(cuartos.cama, CUARTO_DORMITORIO, () => irAMueble(EN_CAMA, 'cama', CUARTO_DORMITORIO));
+registrarTocable(cuartos.trotadora, CUARTO_GIMNASIO, () => irAMueble(EN_TROTADORA, 'trotadora', CUARTO_GIMNASIO));
+registrarTocable(cuartos.pesas, CUARTO_GIMNASIO, levantarPesas);
+registrarTocable(cuartos.bebedero, CUARTO_GIMNASIO, tomarDelBebedero);
+registrarTocable(mundo.tocables.kitty, CUARTO_PLAYA, () => {
+  if (modo !== 'casa' || (estado !== 'libre' && !acomodada())) return false;
+  ultimoToque = t;
+  if (mundo.charlando()) return true;
+  if (estado === 'libre') irA(centro() + 1.4, 0.1);   /* se acerca a la sombrilla, sin taparla */
+  return mundo.conversar();
+});
+mundo.tocables.conchas.forEach((concha, i) => registrarTocable(concha, CUARTO_PLAYA, () => {
+  if (modo !== 'casa') return false;
+  const junto = mundo.juntarConcha(i);
+  if (junto) ultimoToque = t;
+  return junto;
+}));
+
+function actualizarMundo(dt) {
+  actualizarTrote(dt);
+  if (pesasHasta && t > pesasHasta) terminarPesas();
+  if (pesasHasta && estado !== 'libre') pesasHasta = 0;
+  const conPesas = t < pesasHasta;
+  if (pesitasEnMano[0].visible !== conPesas) {
+    pesitasEnMano.forEach((g) => { g.visible = conPesas; });
+    cuartos.mancuernas.visible = !conPesas;
+  }
+  actualizarDescanso(dt);
+  if (t < electricaHasta && Math.random() < dt * 14) {
+    chispa(texturaEstrella, raiz.position.x + (Math.random() - 0.5) * 2.4, raiz.position.y + 1.5 + Math.random() * 2.5, raiz.position.z + 1.1,
+      (Math.random() - 0.5) * 3, Math.random() * 2, 0.4, 0.3, 3);
+    r.orejaLado.v += (Math.random() - 0.5) * 6;
+  }
+  mundo.actualizar(dt, t, modo === 'casa' && cuarto === CUARTO_PLAYA, trote.velocidad);
+  actualizarAmbiente();
+  actualizarCharla();
+  /* Avisos de arriba: energía y sed. */
+  if (chipSed) chipSed.classList.toggle('visible', descanso.sed() && modo === 'casa');
+}
+
+/* Botones de prueba de Opciones. */
+[['btn-sueno', () => descanso.cansar(0.6)],
+  ['btn-sed', () => { descanso.fijarSed(true); proximoAvisoSed = 0; }],
+  ['btn-noche', () => {
+    descanso.simularHora(descanso.esDeNoche() ? 10 : 22);
+    proximaVentana = 0;
+    document.getElementById('btn-noche').textContent = descanso.esDeNoche() ? 'Cambiar a día' : 'Cambiar a noche';
+  }]
+].forEach(([id, alTocar]) => { const b = document.getElementById(id); if (b) b.addEventListener('click', alTocar); });
+
+/* Para las pruebas: descarta lo que la prueba hizo con el sueño, la sed y la playa. */
+function recargarEstado() {
+  if (estado === 'cama') { cambiarEstado('libre'); raiz.position.set(centro(), 0, 0.4); }
+  marco.classList.remove('durmiendo'); cuartoOscuro = false;
+  descanso.recargar();
+  mundo.recargar();
+  suciedad = descanso.suciedad();
+  verManchas();
+  sedEn = 0; pesasHasta = 0; electricaHasta = 0; amanecer = null; saludoPendiente = false; saludoTardioEn = 0;
+}
+
+/* Cuántos días pasaron desde la última visita (lo calcula titulo.js al abrir):
+   a los 2 días amanece sucia y triste; a los 4, llorando. Se arregla con un baño. */
+function ausencia(dias) {
+  /* Al estrenar esta versión no se aplica: que la actualización no la reciba con My Melody llorando. */
+  if (!(dias >= 1) || descanso.estrenando()) return;
+  diasSinVisita = Math.floor(dias);
+  const e = estadoPorOlvido(diasSinVisita);
+  suciedad = Math.max(suciedad, Math.round(e.suciedad * 100) / 100);
+  pena = Math.max(pena, e.pena);
+  descanso.fijarSuciedad(suciedad);
+  verManchas();
+  rotularOlvido();
+}
+
 /* ---------- Para las pruebas (pruebas.js) ---------- */
 
 function interno() {
@@ -2697,6 +3346,13 @@ function interno() {
     sentadaOk: (estado !== 'sentada' || (Math.abs(raiz.position.x - ASIENTO.x) < 0.05 && Math.abs(raiz.position.z - ASIENTO.z) < 0.05)) &&
       (estado !== 'banera' || (Math.abs(raiz.position.x - EN_BANERA.x) < 0.05 && Math.abs(raiz.position.z - EN_BANERA.z) < 0.05)),
     espuma: espumas.length,
+    muebleOk: (estado !== 'cama' || raiz.position.distanceTo(EN_CAMA) < 0.6) &&
+      (estado !== 'trotadora' || (Math.abs(raiz.position.x - EN_TROTADORA.x) < 0.05 && Math.abs(raiz.position.z - EN_TROTADORA.z) < 0.05)),
+    dormida, lugar: CUARTOS[cuarto].lugar,
+    descanso: descanso ? descanso.interno() : null,
+    mundo: mundo ? mundo.interno() : null,
+    trote: { velocidad: trote.velocidad, completa: trote.completa },
+    electrica: t < electricaHasta, pesas: t < pesasHasta, telon: marco.classList.contains('telon'),
     columpio: { angulo: columpio.angulo, vel: columpio.vel, frenar: columpio.frenar, vueltas: columpio.vueltas, empujones: columpio.empujones },
     columpioOk: estado !== 'columpio' || raiz.position.distanceTo(sobreHamaca(new THREE.Vector3(), columpio.angulo)) < 0.05,
     mareada: t < mareoHasta,
@@ -2733,13 +3389,18 @@ function cambiarModo(nuevo, inmediato) {
   if (estado === 'comiendo') terminarComida();
   if (acomodada()) {
     const enLaBanera = estado === 'banera';
+    /* Si duerme de noche en su cama y solo se va al título, al volver sigue durmiendo. */
+    conservarCama = estado === 'cama' && nuevo === 'titulo' && descanso.acostada() && descanso.esDeNoche();
     cambiarEstado('libre');
+    conservarCama = false;
     raiz.position.set(centro() + (enLaBanera ? -LIMITE.x : LIMITE.x), 0, Math.max(LIMITE.zMin, Math.min(LIMITE.zMax, raiz.position.z)));
   }
   if (cocina) cocina.cerrarRefri(false);
   if (tienda) tienda.cerrar(false);
   cortarBano();
   if (patio) patio.cortar();
+  if (mundo) mundo.cortar();
+  pesasHasta = 0;
   modo = nuevo;
   puntero.abajo = false;
   if (modo === 'titulo') {
@@ -2750,6 +3411,8 @@ function cambiarModo(nuevo, inmediato) {
     ultimoToque = t;
     proximoPaseo = t + 4;
     proximoAvisoHambre = t + 6;
+    proximoBostezo = t + 12;
+    alEntrarACasa();
     if (encargos) encargos.registrar('cuarto', { cuarto });
   }
   if (inmediato) {
@@ -2765,11 +3428,15 @@ function cambiarModo(nuevo, inmediato) {
 
 /* Saludo al entrar a la casa: salta, saluda con la mano y sonríe. */
 function saludar() {
+  /* Si está en su cama no saluda: lo hará cuando se levante. */
+  if (estado === 'cama') { saludoPendiente = true; return false; }
+  fraseEn = t + 8.5;
   saludoHasta = t + 1.6;
   mostrarFeliz(1.6);
   r.salto.v += 5;
   if (tienda) tienda.regaloDelDia();
   if (encargos) encargos.anunciar();
+  return true;
 }
 
 /* Punto encima de su cabeza, en píxeles dentro del marco. Para el globo de diálogo. */
@@ -2827,7 +3494,7 @@ window.NellaFase0 = {
 };
 
 Object.assign(window.NellaFase0, { modo: cambiarModo, saludar, cabezaEnPantalla, sonido, irAlCuarto, interno, puntoDeElla,
-  bocaEnPantalla, puntoDeObjeto, cocina, tienda, patio, encargos,
+  bocaEnPantalla, puntoDeObjeto, cocina, tienda, patio, encargos, descanso, mundo, avisos, ausencia, recargarEstado,
   verFinal: () => empezarFinal(true),
   /* Foto de My Melody sola, con fondo transparente (para el ícono de la app). */
   retrato: (tam = 1024) => {

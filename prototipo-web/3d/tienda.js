@@ -12,7 +12,7 @@ const REGALO_DIARIO = 15;
 const REGALO_POR_RACHA = 3;
 const REGALO_MAXIMO = 30;
 /* Cuántos corazones se pueden juntar por día de cada forma. */
-const TOPES = { caricias: 25, columpio: 15 };
+const TOPES = { caricias: 25, columpio: 15, ejercicio: 9, conchas: 3 };
 const MAXIMO = 9999;
 /* La canasta llega si tiene hambre, no hay nada en el refri y no alcanza para lo más barato que llena. */
 const PRECIO_MINIMO_UTIL = 3;

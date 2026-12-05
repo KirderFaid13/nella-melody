@@ -13,7 +13,7 @@
   const PERFIL = { nombre: 'Antonella' };
 
   /* Versión del juego (mayor.menor.parche). Cambiarla junto con versionName en apk/android/app/build.gradle. */
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
 
   /* Primera línea de los créditos, arriba de la foto. */
   const DEDICATORIA_CREDITOS = 'Un regalo de tu Nico para ti, mi querida princesa y amorcito de mi vida.';
@@ -32,7 +32,19 @@
     'Las cosas que se te olvidan no eran importantes. Menos los cumpleaños: esos sí eran importantes.',
     'Si te caes siete veces, levántate ocho. Y la próxima vez mira por dónde caminas.',
     'No hay mal que dure cien años, pero hay algunos que lo intentan con muchas ganas.',
-    'Una sonrisa abre todas las puertas. Las que tienen llave, no.'
+    'Una sonrisa abre todas las puertas. Las que tienen llave, no.',
+    'Quien canta, sus males espanta. Y a los vecinos, a veces, también.',
+    'Hay que tomar mucha agua. Sobre todo si corriste, lloraste o comiste rakkyo.',
+    'Dormir temprano es de sabias. Dormir la siesta, de genias.',
+    'Si la vida te da limones, pregunta si también tiene azúcar.',
+    'El que guarda siempre tiene. El que guarda pastel, tiene visitas.',
+    'No dejes para mañana el abrazo que puedes dar hoy.',
+    'Primero las verduras. El postre no se va a ir… creo.',
+    'Las cosas con calma salen mejor. Menos el pan: ese sale mejor calientito.',
+    'Cuando estés triste, mira el cielo. Si está nublado, mira una foto del cielo.',
+    'Un paseíto por la playa arregla casi todo. Lo demás lo arregla una merienda.',
+    'Estirarse en la mañana es bueno. Estirarse para alcanzar las galletas también cuenta.',
+    'Si alguien te cuida, cuídalo de vuelta. Así no se acaba nunca.'
   ];
 
   /* ---------- Utilidades ---------- */
@@ -113,6 +125,7 @@
     /* La escena pide decir algo (por ejemplo, "¡Gracias!" al comer). */
     window.addEventListener('nella-globo', (e) => { if (etapa === 'casa') mostrarGlobo(e.detail); });
     window.addEventListener('nella-callar', ocultarGlobo);
+    document.addEventListener('visibilitychange', revisarCambioDeDia);
   }
 
   function rellenarAviso() {
@@ -155,12 +168,30 @@
 
   /* ---------- Ficha (como la selección de archivo de los juegos de DS) ---------- */
 
+  let fichaDe = '';
+  /* Si el juego quedó abierto y ya es otro día: ficha nueva y, en la casa, saludo y regalo del día. */
+  function revisarCambioDeDia() {
+    if (!N || document.hidden || !fichaDe || fichaDe === claveDeFecha(new Date())) return;
+    rellenarFicha();
+    rellenarAviso();
+    if (etapa === 'casa' && N.saludar() !== false) mostrarGlobo(saludoSegunHora());
+  }
+
   function rellenarFicha() {
     const hoy = claveDeFecha(new Date());
+    /* Solo valen fechas bien escritas (AAAA-MM-DD): cualquier otra cosa se descarta. */
+    const esFecha = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(diasEntre(v, hoy));
     let primera = leer('nella-primera-visita', null);
-    if (!primera) { primera = hoy; guardar('nella-primera-visita', hoy); }
-    const ultima = leer('nella-ultima-visita', null);
+    if (!esFecha(primera)) { primera = hoy; guardar('nella-primera-visita', hoy); }
+    let ultima = leer('nella-ultima-visita', null);
+    if (!esFecha(ultima)) ultima = null;
     guardar('nella-ultima-visita', hoy);
+    fichaDe = hoy;
+    /* Si pasaron días sin entrar, la escena aplica la regla del olvido (sucia a los 2, llorando a los 4). */
+    if (ultima && N.ausencia) {
+      const faltaron = diasEntre(ultima, hoy);
+      if (Number.isFinite(faltaron) && faltaron >= 1) N.ausencia(faltaron);
+    }
 
     const dias = diasEntre(primera, hoy) + 1;
     const notas = leer('nella-notas', 0);
@@ -186,8 +217,8 @@
     N.modo('casa');
     setTimeout(() => {
       if (etapa !== 'casa') return;
-      N.saludar();
-      mostrarGlobo(saludoSegunHora());
+      /* Si está dormida en su cama no saluda: lo hace al levantarse. */
+      if (N.saludar() !== false) mostrarGlobo(saludoSegunHora());
     }, 1100);
   }
 

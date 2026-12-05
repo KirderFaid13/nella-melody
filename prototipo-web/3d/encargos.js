@@ -25,8 +25,8 @@ const NOMBRES_DE_NOTAS = ['do', 're', 'mi', 'fa', 'sol', 'la', 'si', 'do'];
 export const ENCARGOS = [
   { id: 'escala', lugar: 'sala', meta: 1, evento: 'escala',
     titulo: 'Ojalá sonara la escala completa', como: 'Dale cariño hasta completar do, re, mi, fa, sol, la, si, do.' },
-  { id: 'recorrer', lugar: 'sala', meta: 4, evento: 'cuarto',
-    titulo: 'Ojalá paseáramos por toda la casa', como: 'Visita con ella la sala, la cocina, el baño y el patio.' },
+  { id: 'recorrer', lugar: 'sala', meta: 5, evento: 'cuarto',
+    titulo: 'Ojalá paseáramos por toda la casa', como: 'Visita con ella su cuarto, la sala, la cocina, el baño y el patio.' },
   { id: 'siesta', lugar: 'sala', meta: 1, evento: 'siesta',
     titulo: 'Ojalá pudiera dormir una siestita', como: 'Déjala tranquila, sin tocarla, hasta que se duerma.' },
   { id: 'ramo', lugar: 'sala', meta: 1, evento: 'ramo',
@@ -54,10 +54,31 @@ export const ENCARGOS = [
   { id: 'flores', lugar: 'patio', meta: 1, evento: 'regar',
     titulo: 'Ojalá las flores crecieran', como: 'Riega el cantero del patio.' },
   { id: 'kuromi', lugar: 'patio', meta: 1, evento: 'kuromi',
-    titulo: 'Ojalá encontrara a Kuromi', como: 'Kuromi espía por la cerca del patio. Tócala cuando se asome.' }
+    titulo: 'Ojalá encontrara a Kuromi', como: 'Kuromi espía por la cerca del patio. Tócala cuando se asome.' },
+  /* ----- Versión 1.1: platos sanos, su cuarto, el gimnasio y la playa ----- */
+  { id: 'sano', lugar: 'cocina', meta: 2, evento: 'comer', comidas: ['ensalada', 'omelette', 'bistec', 'yogur', 'fresas'],
+    titulo: 'Ojalá comiera sanito', como: 'Dale dos comidas sanas: ensalada, omelette, bistec, yogur o fresas.' },
+  { id: 'cafe', lugar: 'cocina', meta: 1, evento: 'comer', comida: 'cafe',
+    titulo: 'Ojalá probara un cafecito', como: 'Dale un café y mira lo que pasa. Lo venden en la tiendita.' },
+  { id: 'cama', lugar: 'cuarto', meta: 1, evento: 'dormir',
+    titulo: 'Ojalá durmiera en mi camita', como: 'Llévala a su cuarto y ponla sobre la cama hasta que se duerma.' },
+  { id: 'mimo', lugar: 'cuarto', meta: 1, evento: 'mimo-cama',
+    titulo: 'Ojalá me dieran un mimo mientras duermo', como: 'Cuando esté dormida en su cama, hazle una caricia suavecita.' },
+  { id: 'trotar', lugar: 'gimnasio', meta: 1, evento: 'trotar',
+    titulo: 'Ojalá corriera como el viento', como: 'Ve a "Pasear", entra al gimnasio y súbela a la trotadora hasta que se canse.' },
+  { id: 'pesas', lugar: 'gimnasio', meta: 2, evento: 'pesas',
+    titulo: 'Ojalá tuviera brazos fuertes', como: 'En el gimnasio, toca las pesitas dos veces.' },
+  { id: 'agua', lugar: 'gimnasio', meta: 1, evento: 'beber',
+    titulo: 'Ojalá tomara agüita fresca', como: 'Después de trotar le da sed: toca el bebedero o dale algo de tomar.' },
+  { id: 'kitty', lugar: 'playa', meta: 1, evento: 'kitty',
+    titulo: 'Ojalá charlara con Hello Kitty', como: 'Ve a "Pasear", entra a la playa y toca a Hello Kitty bajo la sombrilla.' },
+  { id: 'conchas', lugar: 'playa', meta: 3, evento: 'concha',
+    titulo: 'Ojalá juntara conchitas', como: 'En la playa, toca las tres conchitas de la arena.' },
+  { id: 'huellas', lugar: 'playa', meta: 12, evento: 'paso-arena',
+    titulo: 'Ojalá dejara huellitas en la arena', como: 'En la playa, toca la arena para que vaya saltando de un lado a otro.' }
 ];
 const PRIMER_DIA = ['recorrer', 'comer', 'flores'];
-const LUGARES = ['sala', 'cocina', 'bano', 'patio'];
+const LUGARES = ['sala', 'cocina', 'bano', 'patio', 'cuarto', 'gimnasio', 'playa'];
 const porId = (id) => ENCARGOS.find((e) => e.id === id);
 
 function hoy() {
@@ -109,7 +130,8 @@ export function crearEncargos(ctx) {
         const def = e && porId(e.id);
         if (!def || vistos.has(def.id) || base.lista.length >= POR_DIA) return;
         vistos.add(def.id);
-        base.lista.push({ id: def.id, progreso: entero(e.progreso, 0, def.meta), hecho: !!e.hecho, cuartos: entero(e.cuartos, 0, 15) });
+        /* Un encargo ya cumplido sigue cumplido aunque su meta haya cambiado entre versiones. */
+        base.lista.push({ id: def.id, progreso: e.hecho ? def.meta : Math.min(def.meta - 1, entero(e.progreso, 0, def.meta)), hecho: !!e.hecho, cuartos: entero(e.cuartos, 0, 31) });
       });
     }
     if (Array.isArray(d.anteriores)) base.anteriores = d.anteriores.filter((id) => porId(id)).slice(0, POR_DIA);
@@ -168,7 +190,10 @@ export function crearEncargos(ctx) {
     sala: '<path d="M5 11V9a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v2"/><rect x="2.5" y="11" width="19" height="6.5" rx="2.2"/><path d="M5.5 17.5v2M18.5 17.5v2"/>',
     cocina: '<path d="M6.5 13h11l-1.6 7.5H8.1z"/><path d="M5 13a7 6.5 0 0 1 14 0z"/><path d="M12 4.6v2"/><circle cx="12" cy="3.6" r="1"/>',
     bano: '<path d="M3 12h18v2.2a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z"/><path d="M6 12V6.5a2 2 0 0 1 4 0"/><circle cx="14.5" cy="8" r="1.4"/><circle cx="18" cy="5.5" r="1"/>',
-    patio: '<circle cx="12" cy="6" r="2.4"/><circle cx="15.6" cy="9" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="8.4" cy="9" r="2.4"/><path d="M12 14.4v7"/>'
+    patio: '<circle cx="12" cy="6" r="2.4"/><circle cx="15.6" cy="9" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="8.4" cy="9" r="2.4"/><path d="M12 14.4v7"/>',
+    cuarto: '<path d="M3 18.5V7"/><path d="M3 15h18v3.5"/><path d="M3 12h13a5 5 0 0 1 5 5"/><circle cx="7" cy="9.3" r="2"/>',
+    gimnasio: '<path d="M7.5 12h9"/><rect x="5" y="7.5" width="2.5" height="9" rx="1"/><rect x="16.5" y="7.5" width="2.5" height="9" rx="1"/><path d="M2.5 10v4M21.5 10v4"/>',
+    playa: '<circle cx="17" cy="7" r="3"/><path d="M2.5 15.5c2-1.8 4-1.8 6 0s4 1.8 6 0 4-1.8 6 0"/><path d="M2.5 19.5c2-1.8 4-1.8 6 0s4 1.8 6 0 4-1.8 6 0"/>'
   };
   const svgLugar = (lugar) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONO_LUGAR[lugar] + '</svg>';
   const NOTA_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V5.5l10-2v11.5" fill="none" stroke-width="2.2"/><circle cx="6.5" cy="17.5" r="2.6"/><circle cx="16.5" cy="15" r="2.6"/></svg>';
@@ -309,7 +334,10 @@ export function crearEncargos(ctx) {
       if (def.comidas && !def.comidas.includes(info.comida)) return;
       if (def.sentada && !info.sentada) return;
       if (evento === 'cuarto') {
-        e.cuartos |= 1 << Math.max(0, Math.min(3, info.cuarto | 0));
+        /* Solo cuentan los cinco ambientes de la casa (0 a 4); la playa y el gimnasio, no. */
+        const c = info.cuarto | 0;
+        if (c < 0 || c > 4) return;
+        e.cuartos |= 1 << c;
         let n = 0;
         for (let b = e.cuartos; b; b >>= 1) n += b & 1;
         e.progreso = Math.min(def.meta, n);

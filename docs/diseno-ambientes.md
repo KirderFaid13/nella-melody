@@ -189,6 +189,39 @@ Con estos cambios el juego queda completo para una primera versión oficial.
 - **Probado en un emulador de Android 17:** se instala, abre en horizontal y a pantalla completa, el 3D funciona, la partida empieza de cero y se guarda al cerrar y volver a abrir. Esto confirma que la ruta web + Capacitor sirve: no hace falta pasar a Godot.
 - **Firma:** la clave de depuración de la laptop, respaldada en `apk/firma/`. Hay que guardarla fuera de la laptop: sin ella, una versión nueva no se instala encima y desinstalar borra la partida.
 
+## 11b. Versión 1.1 (2026-12-05)
+
+Regla de oro de esta versión: **no tocar la partida de la 1.0.0**. Los índices de los ambientes viejos no cambian (sala 0, cocina 1, baño 2, patio 3), las comidas se guardan por nombre y todo lo nuevo vive en claves propias (`nella-estado`, `nella-mundo`, `nella-avisos`, `nella-frase-dia`).
+
+### Lugares
+- La casa pasa a cinco ambientes en fila: cuarto (índice 4, a la izquierda de la sala), sala, cocina, baño y patio. Dentro de la casa se sigue cambiando con paneo.
+- La playa (6) y el gimnasio (5) están "lejos": se llega con el botón **Pasear** de la barra, que muestra una segunda página (Casa, Playa, Gimnasio), y el cambio se hace con un telón. Las flechas de los costados solo existen dentro de la casa.
+
+### Sueño (`descanso.js`)
+- `cansancio` va de 0 a 1. Sube solo con las horas reales despierta (de 0 a 1 en un día) y con el ejercicio; baja durmiendo. De noche (21:00 a 06:00) siempre tiene sueño si está despierta.
+- En la cama de día: siesta de unos segundos, se despierta sola. De noche: queda guardado que está acostada; al abrir el juego de mañana amanece con la energía llena y un premio de 5 ♥ una vez por día.
+- Si pasa la noche sin que la acuesten no hay castigo: durmió por su cuenta, pero amanece con menos energía.
+- Una caricia en la cama la despierta a medias; si la dejas, se vuelve a dormir. Para levantarla hay que alzarla.
+
+### Días sin entrar
+- Se cuentan con `nella-ultima-visita` (lo escribe `titulo.js`). A los 2 días: dos manchas y triste. A los 4: sucia entera y llorando. Se arregla con un baño.
+- La suciedad se guarda, así que cerrar y abrir el juego no la limpia.
+- La primera vez que corre la 1.1 no se aplica, para que la actualización no la reciba llorando.
+
+### Gimnasio y sed
+- Trotadora: 8 s corriendo, casi 3 s cansada, se baja sola, dice su frase y a los 3 s le da sed. Da 3 ♥ (tope de 9 ♥ por día de ejercicio) y suma cansancio.
+- La sed se quita con el bebedero o con cualquier bebida del refri (aunque esté llena).
+
+### Playa (`mundo.js`)
+- Hello Kitty está siempre bajo la sombrilla; tocarla empieza una charla de cuatro líneas (hay diez, van en orden). La primera charla del día da 3 ♥.
+- Tres conchitas por día (1 ♥ cada una). Cada saltito deja un par de huellas que se borran en 7 s.
+- El mar es ruido filtrado con un vaivén lento, y la música un acompañamiento de calipso con las mismas campanitas del juego.
+
+### Recordatorios (`avisos.js`)
+- Solo en el APK, con el plugin `@capacitor/local-notifications`. Cada vez que el juego se abre o vuelve a primer plano, borra los avisos pendientes y programa uno por noche a las 22:30 **empezando mañana**, por 14 días. Así el día que entra no recibe nada y cada día que falta recibe exactamente uno.
+- No se piden alarmas exactas: Android entrega el aviso dentro de la hora siguiente (entre 22:30 y 23:30).
+- El permiso de notificaciones (Android 13 o más nuevo) se pide con una tarjeta propia un rato después de entrar, como mucho dos veces; después queda en Opciones.
+
 ## 12. Decisiones para el autor
 
 1. ¿La moneda son los corazones ♥ que salen al darle cariño?
